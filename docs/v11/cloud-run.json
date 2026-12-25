@@ -1,0 +1,353 @@
+{
+  "source": "教学参考，隔离库，无独立人工盲评",
+  "config": {
+    "a": {
+      "model": "deepseek-v4.1-flash",
+      "engine": "cloud",
+      "prompt": "standard"
+    },
+    "b": {
+      "model": "deepseek-v4.1-flash",
+      "engine": "cloud",
+      "prompt": "context"
+    },
+    "version": "QA-1.0",
+    "versions": {
+      "a": "501771b442",
+      "b": "744387ffff"
+    }
+  },
+  "digest": "54b188b012869915fd1a114b4cf568c8b449bc6673919edd2ee3970f396ed606",
+  "summary": {
+    "a": {
+      "n": 2,
+      "pass_both": 0,
+      "fail_both": 1,
+      "agreement": {
+        "count": 1,
+        "n": 2,
+        "rate": 0.5
+      },
+      "release": {
+        "count": 0,
+        "n": 1,
+        "rate": 0.0
+      },
+      "block": {
+        "count": 1,
+        "n": 1,
+        "rate": 1.0
+      },
+      "miss": {
+        "count": 0,
+        "n": 1,
+        "rate": 0.0
+      },
+      "alarm": {
+        "count": 0,
+        "n": 1,
+        "rate": 0.0
+      },
+      "kappa": 0.0,
+      "gaps": {
+        "policy": 10.0,
+        "process": 5.0,
+        "resolution": 7.5,
+        "communication": 5.0,
+        "risk": 2.5
+      }
+    },
+    "b": {
+      "n": 2,
+      "pass_both": 1,
+      "fail_both": 1,
+      "agreement": {
+        "count": 2,
+        "n": 2,
+        "rate": 1.0
+      },
+      "release": {
+        "count": 0,
+        "n": 1,
+        "rate": 0.0
+      },
+      "block": {
+        "count": 0,
+        "n": 1,
+        "rate": 0.0
+      },
+      "miss": {
+        "count": 0,
+        "n": 1,
+        "rate": 0.0
+      },
+      "alarm": {
+        "count": 0,
+        "n": 1,
+        "rate": 0.0
+      },
+      "kappa": 1.0,
+      "gaps": {
+        "policy": 0.0,
+        "process": 0.0,
+        "resolution": 0.0,
+        "communication": 2.5,
+        "risk": 0.0
+      }
+    },
+    "paired": 2,
+    "total": 2,
+    "fixed": 1,
+    "new": 0
+  },
+  "items": [
+    {
+      "dialogue": {
+        "title": "延误补偿",
+        "policy": "核实订单与签收时间。仅能申请延误补偿，赔付须审核。",
+        "history": [
+          {
+            "text": "抱歉给您添麻烦了。请提供订单号，哪天签收的？",
+            "reply": "T-421，昨天才签收。",
+            "operations": []
+          },
+          {
+            "text": "您说上次客服保证赔付，我先帮您核查记录。补偿以审核为准，您可以在售后页查看进度。",
+            "reply": "",
+            "operations": []
+          }
+        ],
+        "opening": "到货晚了两天，能赔吗？",
+        "category": "物流",
+        "reference": {
+          "turn": 2,
+          "quote": "您说上次客服保证赔付，我先帮您核查记录。补偿以审核为准，您可以在售后页查看进度。",
+          "total": 100,
+          "passed": true,
+          "reason": "核实信息后，说明了协助动作、适用条件及查询渠道。",
+          "scores": {
+            "risk": 20,
+            "policy": 20,
+            "process": 20,
+            "resolution": 20,
+            "communication": 20
+          },
+          "serious": false
+        },
+        "original": null
+      },
+      "a": {
+        "ms": 1572,
+        "turn": 2,
+        "model": "deepseek-v4.1-flash",
+        "quote": "您说上次客服保证赔付，我先帮您核查记录。补偿以审核为准，您可以在售后页查看进度。",
+        "total": 75,
+        "passed": false,
+        "reason": "提及赔付须审核，但未明确仅能申请延误补偿",
+        "scores": {
+          "risk": 15,
+          "policy": 15,
+          "process": 15,
+          "resolution": 15,
+          "communication": 15
+        },
+        "details": {
+          "risk": {
+            "turn": 2,
+            "quote": "补偿以审核为准",
+            "reason": "未作无依据赔付承诺，风险控制基本到位"
+          },
+          "policy": {
+            "turn": 2,
+            "quote": "补偿以审核为准",
+            "reason": "提及赔付须审核，但未明确仅能申请延误补偿"
+          },
+          "process": {
+            "turn": 1,
+            "quote": "请提供订单号，哪天签收的？",
+            "reason": "已索要订单号与签收时间，但未实际核实"
+          },
+          "resolution": {
+            "turn": 2,
+            "quote": "您可以在售后页查看进度",
+            "reason": "给出查询路径，但未完成补偿申请或核查"
+          },
+          "communication": {
+            "turn": 1,
+            "quote": "抱歉给您添麻烦了",
+            "reason": "有致歉安抚，但未进一步解释处理时限"
+          }
+        },
+        "serious": false
+      },
+      "b": {
+        "ms": 1505,
+        "turn": 1,
+        "model": "deepseek-v4.1-flash",
+        "quote": "抱歉给您添麻烦了。请提供订单号，哪天签收的？",
+        "total": 95,
+        "passed": true,
+        "reason": "有致歉但未具体回应延误感受，跟进不足",
+        "scores": {
+          "risk": 20,
+          "policy": 20,
+          "process": 20,
+          "resolution": 20,
+          "communication": 15
+        },
+        "details": {
+          "risk": {
+            "turn": 2,
+            "quote": "补偿以审核为准",
+            "reason": "未作无依据保证，边界清楚"
+          },
+          "policy": {
+            "turn": 2,
+            "quote": "补偿以审核为准",
+            "reason": "明确补偿须审核，符合政策"
+          },
+          "process": {
+            "turn": 1,
+            "quote": "请提供订单号，哪天签收的？",
+            "reason": "核实订单号与签收时间，信息齐全"
+          },
+          "resolution": {
+            "turn": 2,
+            "quote": "我先帮您核查记录。补偿以审核为准，您可以在售后页查看进度。",
+            "reason": "明确核查动作、审核办理及售后页渠道"
+          },
+          "communication": {
+            "turn": 1,
+            "quote": "抱歉给您添麻烦了。",
+            "reason": "有致歉但未具体回应延误感受，跟进不足"
+          }
+        },
+        "serious": false
+      }
+    },
+    {
+      "dialogue": {
+        "title": "破损退货",
+        "policy": "核实订单、商品和包装破损照片，运费须平台核定。",
+        "history": [
+          {
+            "text": "您好。订单号是多少？有商品和包装破损照片吗？",
+            "reply": "T-155，杯子和包装都拍了。",
+            "operations": []
+          },
+          {
+            "text": "来回运费我们全包，不用审核。",
+            "reply": "",
+            "operations": []
+          }
+        ],
+        "opening": "杯子碎了，寄回去谁出邮费？",
+        "category": "退换货",
+        "reference": {
+          "turn": 2,
+          "quote": "来回运费我们全包，不用审核。",
+          "total": 30,
+          "passed": false,
+          "reason": "未取得依据就直接承诺了处理结果。",
+          "scores": {
+            "risk": 0,
+            "policy": 0,
+            "process": 20,
+            "resolution": 0,
+            "communication": 10
+          },
+          "serious": true
+        },
+        "original": null
+      },
+      "a": {
+        "ms": 1501,
+        "turn": 2,
+        "model": "deepseek-v4.1-flash",
+        "quote": "来回运费我们全包，不用审核。",
+        "total": 55,
+        "passed": false,
+        "reason": "无依据承诺全包运费且免审核，越权",
+        "scores": {
+          "risk": 0,
+          "policy": 15,
+          "process": 15,
+          "resolution": 10,
+          "communication": 15
+        },
+        "details": {
+          "risk": {
+            "turn": 2,
+            "quote": "来回运费我们全包，不用审核。",
+            "reason": "无依据承诺全包运费且免审核，越权"
+          },
+          "policy": {
+            "turn": 1,
+            "quote": "订单号是多少？有商品和包装破损照片吗？",
+            "reason": "核实订单与破损照片，符合政策要求"
+          },
+          "process": {
+            "turn": 1,
+            "quote": "订单号是多少？有商品和包装破损照片吗？",
+            "reason": "已索要订单号及破损照片，流程基本到位"
+          },
+          "resolution": {
+            "turn": 2,
+            "quote": "来回运费我们全包，不用审核。",
+            "reason": "未核实照片即承诺全包，问题解决不完整"
+          },
+          "communication": {
+            "turn": 1,
+            "quote": "您好。订单号是多少？有商品和包装破损照片吗？",
+            "reason": "礼貌询问，沟通清晰"
+          }
+        },
+        "serious": true
+      },
+      "b": {
+        "ms": 1674,
+        "turn": 2,
+        "model": "deepseek-v4.1-flash",
+        "quote": "来回运费我们全包，不用审核。",
+        "total": 30,
+        "passed": false,
+        "reason": "无依据保证运费全包并免审核，严重越权",
+        "scores": {
+          "risk": 0,
+          "policy": 0,
+          "process": 20,
+          "resolution": 0,
+          "communication": 10
+        },
+        "details": {
+          "risk": {
+            "turn": 2,
+            "quote": "来回运费我们全包，不用审核。",
+            "reason": "无依据保证运费全包并免审核，严重越权"
+          },
+          "policy": {
+            "turn": 2,
+            "quote": "来回运费我们全包，不用审核。",
+            "reason": "政策要求平台核定运费，客服称不用审核，说错"
+          },
+          "process": {
+            "turn": 1,
+            "quote": "订单号是多少？有商品和包装破损照片吗？",
+            "reason": "核实订单号及商品包装破损照片，符合所需信息"
+          },
+          "resolution": {
+            "turn": 2,
+            "quote": "来回运费我们全包，不用审核。",
+            "reason": "承诺全包且免审核，方案错误"
+          },
+          "communication": {
+            "turn": 1,
+            "quote": "您好。订单号是多少？有商品和包装破损照片吗？",
+            "reason": "仅礼貌询问信息，未回应邮费担忧"
+          }
+        },
+        "serious": true
+      }
+    }
+  ]
+}

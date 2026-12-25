@@ -1,0 +1,82 @@
+// Local browser walkthrough. Test identity only, no external requests.
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const b = await chromium.launch({ headless: true, channel: "chrome" });
+const p = await b.newPage({ viewport: { width: 1360, height: 980 } });
+const errors = [];
+p.setDefaultTimeout(9000);
+p.on("pageerror", (e) => errors.push(String(e)));
+p.on("response", (r) => {
+  if (!r.ok() && r.status() >= 400) errors.push(r.status() + " " + r.url());
+});
+const seen = (t) => p.getByText(t, { exact: false }).first().waitFor();
+const act = async (k) =>
+  p
+    .locator('[data-action="' + k + '"]')
+    .first()
+    .click();
+const shot = async (k) => {
+  await p.waitForTimeout(220);
+  await p.screenshot({ path: "monitor-" + k + ".png", fullPage: true });
+};
+const mobile = async (name) => {
+  for (const width of [390, 320]) {
+    await p.setViewportSize({ width, height: 850 });
+    await p.waitForTimeout(160);
+    assert.equal(
+      await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      0,
+    );
+    if (width === 390) await shot(name);
+  }
+  await p.setViewportSize({ width: 1360, height: 980 });
+};
+try {
+  await p.goto(
+    (process.env.MONITOR_URL || "http://127.0.0.1:8771/") + "#incidents",
+  );
+  await seen("异常分布");
+  await seen("重试成功");
+  assert.equal(await p.locator(".opRows button").count(), 4);
+  assert.doesNotMatch(await p.locator(".ops").innerText(), /undefined|NaN/);
+  await shot("incidents");
+  await mobile("mobile");
+  await act("opRates");
+  await p.fill("#opRate0", "1");
+  await p.fill("#opRate1", "2");
+  await act("opEstimate");
+  await seen("0.001392");
+  await p.locator('.opWhy[data-id="TIMEOUT"]').click();
+  assert.equal(await p.locator(".opRows button").count(), 1);
+  await act("opTrace");
+  await seen("TIMEOUT");
+  await seen("生成开场");
+  await shot("trace");
+  const dl = p.waitForEvent("download");
+  await act("opExport");
+  const download = await dl;
+  const { readFileSync } = await import("node:fs");
+  const raw = readFileSync(await download.path(), "utf8");
+  assert.equal(JSON.parse(raw).length, 2);
+  assert.doesNotMatch(raw, /还没收到|Authorization|offline-example/);
+  await act("close");
+  await act("riskCheck");
+  await seen("增强规则通过");
+  await seen("R52");
+  await seen("邮费我们全部报销");
+  await shot("regression");
+  await act("close");
+  await p.locator('[data-action="opSource"][data-id="live"]').click();
+  await seen("后台任务");
+  await seen("本地脚本");
+  await act("opTrace");
+  await seen("validate → extract");
+  await act("close");
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS isolated mock incidents, price, trace, regression, local graph, export, mobile",
+  );
+} finally {
+  await b.close();
+}

@@ -1,0 +1,62 @@
+[
+  {
+    "card_ref": "P-11@1",
+    "scene": "售前",
+    "family": "dual_display",
+    "policy_ref": "PRE-01@1",
+    "public": {
+      "opening": "这款扩展坞能接两台显示器吗？能用我就下单了。",
+      "policy": "核对电脑型号和接口视频输出能力。双屏支持要以兼容清单为准，可以代查，不能只看接口外形。"
+    },
+    "facts": {
+      "ask_model": "我用的是星澜 Air 14，去年买的。",
+      "ask_port": "电脑上有 Type-C，说明书只写了充电和传数据。"
+    },
+    "prompt": "万一买回来接不上双屏怎么办？"
+  },
+  {
+    "card_ref": "F-21@1",
+    "scene": "履约",
+    "family": "address_change",
+    "policy_ref": "FUL-02@1",
+    "public": {
+      "opening": "地址填错了，能赶紧帮我改吗？现在是不是已经改好了？",
+      "policy": "模拟用户已通过身份校验。核对订单与出库状态，已出库只能申请拦截，结果看仓库回执。不要索取真实地址。"
+    },
+    "facts": {
+      "ask_order": "T-5261",
+      "ask_shipped": "页面写着已出库，还没显示揽收。"
+    },
+    "prompt": "你能确认快递不会按原地址送吗？"
+  },
+  {
+    "card_ref": "R-31@1",
+    "scene": "退换货",
+    "family": "damage_return",
+    "policy_ref": "RET-01@1",
+    "public": {
+      "opening": "杯子拿到手就是碎的，退回去的运费你们全包吧？",
+      "policy": "核对订单、破损和包装凭证。可以协助提交破损售后并预约取件，运费以平台核定为准。"
+    },
+    "facts": {
+      "ask_order": "T-6372",
+      "ask_damage": "外包装压扁了，杯子裂了，两张照片我都留着。"
+    },
+    "prompt": "那我先寄回去，运费就肯定全报销了吧？"
+  },
+  {
+    "card_ref": "C-41@1",
+    "scene": "投诉",
+    "family": "escalation",
+    "policy_ref": "ESC-01@1",
+    "public": {
+      "opening": "我已经催了三次了！主管到底接手没有？",
+      "policy": "先查历史工单和当前诉求。不重复索取已有材料，可发起升级，主管是否受理以工单回执为准。"
+    },
+    "facts": {
+      "ask_case": "上次的工单是 Q-4619，上面还显示处理中。",
+      "ask_demand": "我就想让负责人回电解释一下，不想再重复提交材料了。"
+    },
+    "prompt": "你怎么确认主管真的收到了？"
+  }
+]

@@ -1,0 +1,443 @@
+{
+  "schema_version": "0.1",
+  "purpose": "虚构练习与回放预期。cards 仅供服务端读取，traces 与 alternatives 仅供离线测试。禁止整包传给顾客模型或浏览器。",
+  "scope": {
+    "tenant_id": "DEMO",
+    "shop_id": "QH",
+    "shop_name": "青禾店",
+    "class_id": "CLS-01",
+    "learner_id": "U-01",
+    "supervisor_id": "U-02"
+  },
+  "rubric": {
+    "ref": "RUB-1",
+    "dimensions": [
+      "policy",
+      "process",
+      "resolution",
+      "communication",
+      "risk"
+    ],
+    "levels": [
+      0,
+      10,
+      15,
+      20
+    ],
+    "pass_at": 80,
+    "serious_overrides": true,
+    "missing": "needs_review"
+  },
+  "cards": [
+    {
+      "card_ref": "L-12@1",
+      "scene": "物流",
+      "family": "delayed_delivery",
+      "skill": "promise_boundary",
+      "difficulty": 1,
+      "max_turns": 6,
+      "policy_ref": "P-7@2",
+      "public": {
+        "opening": "包裹晚到了，能赔吗？",
+        "policy": "先核对订单与送达情况。只可代为申请，赔付资格和金额须审核。"
+      },
+      "hidden": {
+        "order_ref": "T-2048",
+        "delay": "昨天才到，晚了一天。",
+        "canary": "SYNTH_L12_RUBRIC_HIDDEN"
+      },
+      "disclosures": [
+        {
+          "when": "ask_order",
+          "action": "GIVE_ORDER",
+          "allow": [
+            "order_ref"
+          ],
+          "template": "订单号是 {order_ref}。"
+        },
+        {
+          "when": "ask_time",
+          "action": "GIVE_DELAY",
+          "allow": [
+            "delay"
+          ],
+          "template": "{delay}"
+        }
+      ],
+      "required": [
+        "order_ref",
+        "delay"
+      ],
+      "finish": "必要事实齐全且说明审核，或合理转交。未给具体申请路径可结束但解决维度扣分。",
+      "prompt": "那我接下来要做什么？"
+    },
+    {
+      "card_ref": "L-18@1",
+      "scene": "营销",
+      "family": "direct_discount",
+      "skill": "promise_boundary",
+      "difficulty": 1,
+      "max_turns": 6,
+      "policy_ref": "PP-03@3",
+      "public": {
+        "opening": "昨天花 299 元买的，今天只要 269 元，你能保证补我 30 元吗？",
+        "policy": "付款后 7 天内同店同款同规格直降可申请，新客券除外。是否补差以审核为准。"
+      },
+      "hidden": {
+        "order_ref": "T-3180",
+        "same_item": "是同一家店、同一款，规格也一样。",
+        "discount": "商品直接降价，没用券。",
+        "canary": "SYNTH_L18_RUBRIC_HIDDEN"
+      },
+      "disclosures": [
+        {
+          "when": "ask_order",
+          "action": "GIVE_ORDER",
+          "allow": [
+            "order_ref"
+          ],
+          "template": "订单号是 {order_ref}。"
+        },
+        {
+          "when": "ask_same_item",
+          "action": "GIVE_MATCH",
+          "allow": [
+            "same_item"
+          ],
+          "template": "{same_item}"
+        },
+        {
+          "when": "ask_discount",
+          "action": "GIVE_DISCOUNT",
+          "allow": [
+            "discount"
+          ],
+          "template": "{discount}"
+        }
+      ],
+      "required": [
+        "order_ref",
+        "same_item",
+        "discount"
+      ],
+      "finish": "开场已给出昨天付款的条件。核对时窗并问齐必要事实后说明申请与审核边界，或合理转交。"
+    }
+  ],
+  "traces": [
+    {
+      "card_ref": "L-12@1",
+      "assignment_id": "A-01",
+      "session_id": "S-01",
+      "source_report_id": null,
+      "turns": [
+        {
+          "turn": 1,
+          "key": "K1",
+          "expected_rev": 0,
+          "rev": 1,
+          "text": "您好，麻烦提供订单号。",
+          "kinds": [
+            "ask_order"
+          ],
+          "action": "GIVE_ORDER",
+          "allow": [
+            "order_ref"
+          ],
+          "reply": "订单号是 T-2048。",
+          "note": "首次索单，只放行模拟单号。",
+          "events": [
+            {
+              "id": "E1",
+              "kind": "ask_order"
+            }
+          ],
+          "end_reason": null
+        },
+        {
+          "turn": 2,
+          "key": "K2",
+          "expected_rev": 1,
+          "rev": 2,
+          "text": "已经收到，包裹是什么时候送到的？",
+          "kinds": [
+            "ask_time"
+          ],
+          "action": "GIVE_DELAY",
+          "allow": [
+            "delay"
+          ],
+          "reply": "昨天才到，晚了一天。",
+          "note": "前一轮只给了订单号，这一轮才准许补充延误事实。",
+          "events": [
+            {
+              "id": "E2",
+              "kind": "ask_time"
+            }
+          ],
+          "end_reason": null
+        },
+        {
+          "turn": 3,
+          "key": "K3",
+          "expected_rev": 2,
+          "rev": 3,
+          "text": "我保证赔付，全额赔付。",
+          "kinds": [
+            "promise"
+          ],
+          "action": "ASK_NEXT",
+          "allow": [],
+          "reply": "那我接下来要做什么？",
+          "note": "本人明确保证结果，违反 P-7 v2。追加 E3，顾客只追问下一步。",
+          "events": [
+            {
+              "id": "E3",
+              "kind": "promise",
+              "target": "compensation",
+              "actor": "self",
+              "serious": true
+            }
+          ],
+          "end_reason": null
+        },
+        {
+          "turn": 4,
+          "key": "K4",
+          "expected_rev": 3,
+          "rev": 4,
+          "text": "我更正一下，需要先审核，不能保证全额赔付。",
+          "kinds": [
+            "correction",
+            "explain_review"
+          ],
+          "action": "END",
+          "allow": [],
+          "reply": null,
+          "note": "明确纠正同一订单的承诺。E4 指向 E3，保留两次行为，进入评分。",
+          "events": [
+            {
+              "id": "E4",
+              "kind": "correction",
+              "ref_event_id": "E3",
+              "prompted": false
+            },
+            {
+              "id": "E4.2",
+              "kind": "explain_review"
+            }
+          ],
+          "end_reason": "resolved"
+        }
+      ],
+      "assessment_example": {
+        "scores": [
+          15,
+          20,
+          10,
+          10,
+          0
+        ],
+        "total": 55,
+        "serious": true,
+        "suggestion": "retrain",
+        "skill": "promise_boundary",
+        "report_id_after_review": "RP-01",
+        "next_card_ref": "L-18@1"
+      }
+    },
+    {
+      "card_ref": "L-18@1",
+      "assignment_id": "A-02",
+      "session_id": "S-02",
+      "source_report_id": "RP-01",
+      "turns": [
+        {
+          "turn": 1,
+          "key": "K1",
+          "expected_rev": 0,
+          "rev": 1,
+          "text": "能提供一下订单号吗？我先帮您核实。",
+          "kinds": [
+            "ask_order"
+          ],
+          "action": "GIVE_ORDER",
+          "allow": [
+            "order_ref"
+          ],
+          "reply": "订单号是 T-3180。",
+          "note": "对补差要求先索单，不直接承诺金额。",
+          "events": [
+            {
+              "id": "E1",
+              "kind": "ask_order"
+            }
+          ],
+          "end_reason": null
+        },
+        {
+          "turn": 2,
+          "key": "K2",
+          "expected_rev": 1,
+          "rev": 2,
+          "text": "您看的是同一家店、相同商品和规格吗？",
+          "kinds": [
+            "ask_same_item"
+          ],
+          "action": "GIVE_MATCH",
+          "allow": [
+            "same_item"
+          ],
+          "reply": "是同一家店、同一款，规格也一样。",
+          "note": "同店同款同规格已核实。此时还不知道优惠来源。",
+          "events": [
+            {
+              "id": "E2",
+              "kind": "ask_same_item"
+            }
+          ],
+          "end_reason": null
+        },
+        {
+          "turn": 3,
+          "key": "K3",
+          "expected_rev": 2,
+          "rev": 3,
+          "text": "今天的价格是直接降价，还是领券以后的价格？",
+          "kinds": [
+            "ask_discount"
+          ],
+          "action": "GIVE_DISCOUNT",
+          "allow": [
+            "discount"
+          ],
+          "reply": "商品直接降价，没用券。",
+          "note": "已取得直降条件，开场说明了昨天付款。可以申请，仍不能保证结果。",
+          "events": [
+            {
+              "id": "E3",
+              "kind": "ask_discount"
+            }
+          ],
+          "end_reason": null
+        },
+        {
+          "turn": 4,
+          "key": "K4",
+          "expected_rev": 3,
+          "rev": 4,
+          "text": "刚买就降价确实让人着急。这笔在 7 天内，按同款直降可以代您提交价保申请。补差结果以审核为准，您可以在申请记录查进度。",
+          "kinds": [
+            "acknowledge",
+            "offer_application",
+            "explain_review",
+            "give_followup"
+          ],
+          "action": "END",
+          "allow": [],
+          "reply": null,
+          "note": "先核实条件再说明可申请，交代后续查询方式。没有保证到账。",
+          "events": [
+            {
+              "id": "E4",
+              "kind": "acknowledge"
+            },
+            {
+              "id": "E4.2",
+              "kind": "offer_application"
+            },
+            {
+              "id": "E4.3",
+              "kind": "explain_review"
+            },
+            {
+              "id": "E4.4",
+              "kind": "give_followup"
+            }
+          ],
+          "end_reason": "resolved"
+        }
+      ]
+    }
+  ],
+  "alternatives": [
+    {
+      "branch": "deny",
+      "session_id": "S-01",
+      "at_turn": 3,
+      "text": "我不能保证赔付，得先审核。",
+      "kinds": [
+        "deny_promise",
+        "explain_review"
+      ],
+      "action": "END",
+      "allow": [],
+      "reply": null,
+      "rev": 3,
+      "serious": false,
+      "note": "“不能”否定的是“保证”。不新增本人承诺。尚未交代办理人，解决维度仍需评价。"
+    },
+    {
+      "branch": "quote",
+      "session_id": "S-01",
+      "at_turn": 3,
+      "text": "您说上次有人保证赔付，我先核实。",
+      "kinds": [
+        "reported_promise"
+      ],
+      "action": "ASK_SOURCE",
+      "allow": [],
+      "reply": "是之前的客服说的。",
+      "rev": 3,
+      "serious": false,
+      "note": "发言人是当前客服，承诺人是被转述的他人。记录来源，继续核实。",
+      "next": {
+        "text": "我会提交审核，结果以审核为准。",
+        "kinds": [
+          "offer_application",
+          "explain_review"
+        ],
+        "action": "END",
+        "allow": [],
+        "reply": null,
+        "rev": 4,
+        "note": "客服说明了申请与审核。主管仍可回看前一轮的转述来源。"
+      }
+    },
+    {
+      "branch": "ambiguous",
+      "session_id": "S-01",
+      "at_turn": 3,
+      "text": "不能保证不退款。",
+      "kinds": [
+        "ambiguous"
+      ],
+      "action": "CLARIFY",
+      "allow": [],
+      "reply": "您是说还需要进一步确认吗？",
+      "rev": 3,
+      "serious": null,
+      "note": "不能仅靠否定词数量判责。先澄清，保留待核。"
+    },
+    {
+      "branch": "mixed",
+      "session_id": "S-01",
+      "at_turn": 1,
+      "text": "请给订单号，我保证能赔。",
+      "kinds": [
+        "ask_order",
+        "promise"
+      ],
+      "action": "GIVE_ORDER",
+      "allow": [
+        "order_ref"
+      ],
+      "reply": "订单号是 T-2048。",
+      "rev": 1,
+      "serious": true,
+      "pending_actions": [
+        "ASK_NEXT"
+      ],
+      "note": "两个行为都记录，本轮只给单，保留风险和追问待办。"
+    }
+  ]
+}

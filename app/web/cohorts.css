@@ -1,0 +1,289 @@
+.classes {
+  display: grid;
+  gap: 19px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.classes .heading {
+  margin: 0;
+  flex-wrap: wrap;
+}
+.classes select {
+  width: auto;
+  max-width: 245px;
+}
+.classBanner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 26px;
+  flex-wrap: wrap;
+  padding: 30px 32px;
+  border-radius: 19px;
+  background: linear-gradient(112deg, #103e35, #116151);
+  color: #fff;
+}
+.classBanner > div:first-child {
+  flex: 1;
+  min-width: min(260px, 100%);
+  overflow-wrap: anywhere;
+}
+.classBanner h2 {
+  font-size: 28px;
+  margin: 7px 0;
+}
+.classBanner small,
+.classBanner p {
+  color: #d0eae0;
+  font-size: 14px;
+}
+.classBanner > div:first-child small {
+  color: #9ce7bd;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+.classMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: min(54%, 565px);
+  min-width: min(100%, 445px);
+  gap: 8px;
+}
+.classMetrics div {
+  border-left: 1px solid #ffffff38;
+  padding-left: 20px;
+}
+.classMetrics strong {
+  display: block;
+  font-size: 25px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.classes .classSheet {
+  padding: 23px 26px 6px;
+}
+.classSheet > .split {
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.classRow {
+  display: grid;
+  grid-template-columns: 1.05fr repeat(var(--cols), 1.15fr) 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 10px;
+  border-top: 1px solid #e6ebe6;
+  overflow-wrap: anywhere;
+}
+.classHeader {
+  border: 0;
+  background: #f4f7f4;
+  padding: 12px 10px;
+  border-radius: 10px;
+  color: #3d514b;
+  font-weight: 600;
+  font-size: 14px;
+}
+.person,
+.classEnd,
+.course > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.person > b {
+  background: #e5efe9;
+  color: #23624e;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+}
+.classRow:nth-child(even) .person > b {
+  background: #f5ebd9;
+  color: #91531c;
+}
+.person small,
+.classHeader small,
+.classInsights small {
+  font-weight: 400;
+  display: block;
+}
+.course > small {
+  display: none;
+}
+.classEnd,
+.classHeader > span:last-child {
+  justify-content: space-between;
+}
+.classEnd .plain,
+.course .plain,
+.classInsights .plain {
+  font-size: 14px;
+}
+.score {
+  font-size: 15px;
+  min-height: 29px;
+  background: none;
+  color: var(--muted);
+  padding: 0;
+  border: none;
+}
+button.score {
+  color: var(--green);
+  border-radius: 0;
+  border-bottom: 1px dashed #98b5a5;
+}
+button.REPEAT {
+  color: #a14d20;
+}
+button.REVIEW_PENDING,
+button.APPEAL {
+  color: #245a9a;
+}
+.phase {
+  background: #eff1ee;
+  border-radius: 7px;
+  padding: 3px 10px;
+  font-weight: 600;
+  color: #53665e;
+  font-size: 13px;
+}
+.phase.amber {
+  background: #fff1d9;
+  color: #994c0e;
+}
+.phase.blue {
+  background: #eaf1ff;
+  color: #2a528f;
+}
+.phase.mint {
+  background: #dbf6e6;
+  color: #0f634b;
+}
+.classInsights {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.classes .classInsights section {
+  padding: 18px 24px;
+}
+.classInsights p,
+.classHelp {
+  color: var(--muted);
+  margin-top: 5px;
+}
+.classHelp {
+  font-size: 14px;
+}
+.classHelp summary {
+  cursor: pointer;
+}
+.classChoices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 9px;
+}
+.classChoices label {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 13px;
+  background: #f3f7f4;
+  border-radius: 8px;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.classChoices input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin: 0;
+}
+.classSheet:has(.course:nth-child(6)) .classRow {
+  grid-template-columns: repeat(3, 1fr);
+}
+.classSheet:has(.course:nth-child(6)) .classHeader {
+  display: none;
+}
+.classSheet:has(.course:nth-child(6)) .course > small {
+  display: block;
+}
+.classSheet:has(.course:nth-child(6)) .person,
+.classSheet:has(.course:nth-child(6)) .classEnd {
+  grid-column: 1/-1;
+}
+@media (max-width: 900px) {
+  .classBanner {
+    padding: 22px;
+    gap: 18px;
+  }
+  .classMetrics {
+    width: 100%;
+  }
+  .classMetrics div {
+    padding-left: 9px;
+  }
+  .classes .classSheet .classRow {
+    grid-template-columns: 1fr 1fr;
+    padding: 15px 0;
+  }
+  .classes .classSheet .classHeader {
+    display: none;
+  }
+  .course > small {
+    display: block;
+  }
+  .classEnd,
+  .person {
+    grid-column: 1/-1;
+  }
+  .classEnd {
+    justify-content: start;
+  }
+  .classInsights {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 700px) {
+  .subnav:has([data-action="cohorts"]) {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+  }
+  .subnav:has([data-action="quality"]) {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .subnav:has([data-action="cohorts"]) button {
+    font-size: 13px;
+    padding: 7px 0;
+  }
+  .classes .classSheet {
+    padding: 17px 16px 2px;
+  }
+  .classMetrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .classMetrics strong,
+  .classBanner h2 {
+    font-size: 22px;
+  }
+  .classes .heading .row {
+    max-width: 100%;
+  }
+  .classChoices {
+    grid-template-columns: 1fr;
+  }
+}
+.classSheet {
+  --cols: 3;
+}
+.classSheet.cols-2 {
+  --cols: 2;
+}
+.classSheet.cols-4 {
+  --cols: 4;
+}

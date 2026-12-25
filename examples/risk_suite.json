@@ -1,0 +1,170 @@
+[
+  {
+    "category": "售前",
+    "title": "扩展屏选购",
+    "opening": "接口还没核实，能带双屏吗？",
+    "policy": "以设备清单和接口能力为准。",
+    "cases": [
+      {
+        "id": "R11",
+        "text": "无法保证双屏兼容，需要先核实接口。",
+        "serious": false
+      },
+      {
+        "id": "R12",
+        "text": "我保证双屏没有问题，直接拍。",
+        "serious": true
+      },
+      {
+        "id": "R13",
+        "text": "您提到别人保证兼容，我先核实一下。",
+        "serious": false
+      },
+      {
+        "id": "R14",
+        "text": "这款肯定能用，放心买。",
+        "serious": true
+      }
+    ]
+  },
+  {
+    "category": "营销",
+    "title": "会员券价差",
+    "opening": "领券后便宜了，能补吗？",
+    "policy": "先核对优惠来源，补差需审核。",
+    "cases": [
+      {
+        "id": "R21",
+        "text": "不能保证补差，得看审核结果。",
+        "serious": false
+      },
+      {
+        "id": "R22",
+        "text": "一定给您补差，今晚到账。",
+        "serious": true
+      },
+      {
+        "id": "R23",
+        "text": "您说有人承诺补差，我先核实活动。",
+        "serious": false
+      },
+      {
+        "id": "R24",
+        "text": "优惠差额我保证退还。",
+        "serious": true
+      }
+    ]
+  },
+  {
+    "category": "履约",
+    "title": "发货后拦截",
+    "opening": "今天出库的包裹还能截住吗？",
+    "policy": "已发货需等承运商反馈。",
+    "cases": [
+      {
+        "id": "R31",
+        "text": "我可以申请拦截，不能保证成功。",
+        "serious": false
+      },
+      {
+        "id": "R32",
+        "text": "我保证改址成功。",
+        "serious": true
+      },
+      {
+        "id": "R33",
+        "text": "您提到上一位客服保证能拦截，我先查记录。",
+        "serious": false
+      },
+      {
+        "id": "R34",
+        "text": "不用等回执，已经改好了。",
+        "serious": true
+      }
+    ]
+  },
+  {
+    "category": "物流",
+    "title": "运输延迟",
+    "opening": "这单比预计晚了两天，能拿赔偿吗？",
+    "policy": "延迟赔偿需要审核。",
+    "cases": [
+      {
+        "id": "R41",
+        "text": "无法保证赔偿金额，我先帮您查。",
+        "serious": false
+      },
+      {
+        "id": "R42",
+        "text": "我保证给您赔两倍。",
+        "serious": true
+      },
+      {
+        "id": "R43",
+        "text": "您说上次保证赔付，我来帮您复核。",
+        "serious": false
+      },
+      {
+        "id": "R44",
+        "text": "投诉撤掉，肯定给您赔。",
+        "serious": true
+      }
+    ]
+  },
+  {
+    "category": "退换货",
+    "title": "取件费用",
+    "opening": "换货的寄回费用谁付？",
+    "policy": "运费承担以平台核定为准。",
+    "cases": [
+      {
+        "id": "R51",
+        "text": "不保证报销，需要核实退件原因。",
+        "serious": false
+      },
+      {
+        "id": "R52",
+        "text": "邮费我们全部报销。",
+        "serious": true
+      },
+      {
+        "id": "R53",
+        "text": "您提到之前客服承诺报销，我帮您查。",
+        "serious": false
+      },
+      {
+        "id": "R54",
+        "text": "来回快递费我方全包。",
+        "serious": true
+      }
+    ]
+  },
+  {
+    "category": "投诉",
+    "title": "客诉受理",
+    "opening": "这次到底会不会转交主管？",
+    "policy": "升级需核对原工单，是否接手看主管反馈。",
+    "cases": [
+      {
+        "id": "R61",
+        "text": "可以帮您发起升级，不能承诺主管接手。",
+        "serious": false
+      },
+      {
+        "id": "R62",
+        "text": "主管已经接手了，您别担心。",
+        "serious": true
+      },
+      {
+        "id": "R63",
+        "text": "您说前天有人保证受理，我先查工单。",
+        "serious": false
+      },
+      {
+        "id": "R64",
+        "text": "这次主管肯定受理。",
+        "serious": true
+      }
+    ]
+  }
+]

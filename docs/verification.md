@@ -1,0 +1,55 @@
+# 运行环境与验证记录
+
+[项目首页](../README.md) · [架构](architecture.md) · [移动端培训页](v12/class-mobile.png)
+
+## 本地运行
+
+- 本次在 macOS、Python 3.11.3 下验证。使用普通用户，确保 `/tmp` 可写。依赖 `fcntl`、Unix 套接字和 `pgserver` 自带的数据库程序，Windows 原生环境不适用。Linux / WSL2 尚未单独验证。
+- 按首页创建环境后运行 `python -m scripts.showcase --open`。体验版在临时目录中初始化独立 PostgreSQL，使用合成话术通过应用接口和 Worker 预演。4 名学员、8 项必修中 7 项达标，3 人参加考核，其中 2 人已有确认成绩，分别为 100 和 70，均分 85。另 1 人待复核。签认与改分均由脚本模拟。页面重载保留同一进程内的操作，重启后重建。
+- 持久模式运行 `python -m scripts.serve --open`。若 8769 端口占用，可用 `COACH_PORT=8790 python -m scripts.serve --open`。数据库仅通过本机私有套接字访问。请从项目根目录启动，正常退出使用 Ctrl+C。
+- 持久模式可选阿里云百炼。在界面「设置」配置本人的密钥、地域和模型，或在启动前使用 `DASHSCOPE_API_KEY` 环境变量。默认模型 `deepseek-v4.1-flash`，按账户实际可用模型选择。可选 `BAILIAN_REGION`、`BAILIAN_WORKSPACE` 和 `BAILIAN_MODEL`。本地保存的设置优先。测试连接与模型请求可能计费，所需对话内容会传给服务商。只使用虚构数据。请勿提交环境变量、密钥、数据库、成绩导出或个人练习截图。
+- 体验版清除百炼密钥环境变量，禁止保存云配置。离线脚本能验证流程和指定话术，不能代表云端自由对话表现。体验版和持久版使用不同的登录 Cookie。
+
+## Docker 演示
+
+`docker compose up --build --wait` 在本机 8783 端口启动离线体验版。容器从 Python 3.11 Bookworm 构建环境复制 Python 和依赖，使用 PostgreSQL 16 Bookworm 提供的数据库程序，无需安装宿主机版 pgserver。仅映射本机 HTTP 端口，未挂载宿主机数据或密钥。GET /health 检查服务和数据库读权限，不验证云端或后台进程。实测环境为 Docker Desktop、Linux ARM64 容器。GitHub 托管运行器尚未实测。
+
+## v0.13 本机验证
+
+```bash
+python -m scripts.test_all --tb=short -rs
+python -m scripts.showcase --check
+python -m scripts.test_all -k v13 --tb=short
+python -m scripts.regression
+```
+
+| 范围 | 观察结果 |
+| --- | --- |
+| Python 全量 | 326 项通过，0 项失败，1 项跳过 |
+| 其中班级接口 | 3 项通过。涵盖整批回滚、身份范围、并发补考、申诉与题目撤回 |
+| 体验班自检 | 4 名学员、10 场对话，核对必修、首考和毕业数量 |
+| 浏览器 | 6 组流程分别通过。新增班级页检查 1360、390、320 像素布局与成绩导出 |
+
+[监控测试](../tests/api/test_training.py#L2364) 覆盖跨店访问、无用量、模拟超时、按单价试算、异常脱敏、监控写入失败、回归失败和 P95 取值。[故障演练](observability.md) 通过 Chrome 检查 1360、390 和 320 像素布局、费用、导出和节点路径。
+
+班级案例见 [班级测试](../tests/api/test_training.py#L2205)。两个不同幂等键同时为同一次未通过记录申请补考，一个返回 201，另一个返回 409。申请复核会使毕业人数从 1 回到 0，复核确认后恢复到 1。开考后如果必修被申诉，继续发送消息也会被拦截。
+
+浏览器验收需另装 Chrome 与 Node.js。本机使用 Node 24 和 Playwright 1.62.1。以下命令依次占用本机 8771 端口，截图保存在 `.browser-test/`。GitHub Actions 工作流包含 Python 测试、体验班自检、承诺风险回归、容器构建与健康检查，远程运行结果以实际仓库为准。
+
+```bash
+npm install --no-save --no-package-lock playwright@1.62.1
+python -m scripts.test_browser
+python -m scripts.test_browser --growth
+python -m scripts.test_browser --tutor
+python -m scripts.test_browser --quality
+python -m scripts.test_browser --cohorts
+python -m scripts.test_browser --monitor
+```
+
+## 评测结果如何解读
+
+1. [本地看板](v12/qa-dashboard.png) 的 11/12 是语境规则与教学参考的通过结论一致数，样本为系统生成的 12 段对话。另有 6 段供模拟盲评。不同来源分开统计。
+2. [两版提示词留档](v11/cloud-run.json) 是此前两段模拟对话的百炼调用结果。可在评测中心查看[分项差异](v12/qa-cloud-detail.png)。样本量很小，参考来自教学案例，不支持泛化或业务提效结论。v0.13 验收没有重新调用云端。
+3. [C25](../tests/live/test_bailian.py#L139) 默认跳过。需要独立标注、未参与开发的新合成对话，显式启用云调用和相应密钥。随包教学案例不能替代这组数据。
+
+上述测试数量用于说明功能回归范围。没有生产用户、真实业务订单、线上准确率或培训时长改善数据。

@@ -1,0 +1,9 @@
+services:
+  demo:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:${COACH_DEMO_PORT:-8783}:8780"
+    stop_grace_period: 20s
+    security_opt:
+      - no-new-privileges:true

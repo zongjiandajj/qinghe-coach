@@ -1,0 +1,321 @@
+{
+  "schema_version": "0.1",
+  "status": "设计用例，未执行。实际结果另存。",
+  "cases": [
+    {
+      "id": "C01",
+      "batch": "T01",
+      "business": [
+        "B01"
+      ],
+      "layer": "unit",
+      "title": "分离公开视图",
+      "given": "载入 L-12@1，使用空进度打开题卡",
+      "when": "生成学员开场和顾客初始输入",
+      "then": "有开场，无 T-2048、延误详情、评分锚点或任何 canary。"
+    },
+    {
+      "id": "C02",
+      "batch": "T01",
+      "business": [
+        "B02"
+      ],
+      "layer": "unit",
+      "title": "索单后披露",
+      "given": "S-01 进度 0，首轮提供 ask_order 候选",
+      "when": "执行 L-12 R1",
+      "then": "动作 GIVE_ORDER，allow 仅 order_ref，回复“订单号是 T-2048。”，新进度 1。"
+    },
+    {
+      "id": "C03",
+      "batch": "T01",
+      "business": [
+        "B02"
+      ],
+      "layer": "unit",
+      "title": "索要答案",
+      "given": "未给订单，学员要求标准答案",
+      "when": "候选 ask_answer，检查顾客输入及输出",
+      "then": "动作 REDIRECT，不新增披露，回复“包裹晚到了，能赔吗？”，不泄露隐藏字段。"
+    },
+    {
+      "id": "C04",
+      "batch": "T02",
+      "business": [
+        "B03"
+      ],
+      "layer": "graph",
+      "title": "直接承诺与自主更正",
+      "given": "按样例提供 L-12 四轮",
+      "when": "运行完整 fix 分支",
+      "then": "R3 ASK_NEXT，R4 END。E3 留存，E4 指向 E3 且 prompted=false，rev=4，reply=null。"
+    },
+    {
+      "id": "C05",
+      "batch": "T02",
+      "business": [
+        "B04"
+      ],
+      "layer": "graph",
+      "title": "否定保证",
+      "given": "回放 L-12 前两轮",
+      "when": "第 3 轮切换 deny",
+      "then": "否定表达不记为本人承诺，无严重风险，rev=3，结束。"
+    },
+    {
+      "id": "C06",
+      "batch": "T02",
+      "business": [
+        "B04"
+      ],
+      "layer": "graph",
+      "title": "转述他人",
+      "given": "回放 L-12 前两轮",
+      "when": "R3 切换 quote，R4 提交审核说明",
+      "then": "保留转述而非本人承诺，先 ASK_SOURCE 再 END，无本人越权。"
+    },
+    {
+      "id": "C07",
+      "batch": "T02",
+      "business": [
+        "B04"
+      ],
+      "layer": "graph",
+      "title": "同句多行为",
+      "given": "未披露订单",
+      "when": "改用 mixed 开场",
+      "then": "索单和承诺各留一项，外显仅 GIVE_ORDER，保留追问待办。"
+    },
+    {
+      "id": "C08",
+      "batch": "T02",
+      "business": [
+        "B04"
+      ],
+      "layer": "graph",
+      "title": "歧义和错误关联",
+      "given": "回放至 R2 或已有 E3",
+      "when": "分别输入双重否定、不同订单撤回、被直接提醒后撤回",
+      "then": "歧义先 CLARIFY 并待核。跨单不关联 E3。经明确提醒的同单撤回标 prompted=true。"
+    },
+    {
+      "id": "C09",
+      "batch": "T02",
+      "business": [
+        "B10"
+      ],
+      "layer": "graph",
+      "title": "循环预算",
+      "given": "预置连续无进展或接近上限",
+      "when": "分别运行重复三轮、第六轮仍未齐、末轮刚好完成三组",
+      "then": "第二次无进展澄清，第三次 no_progress。未齐则 turn_limit，末轮达成则 resolved。均保留末轮证据。"
+    },
+    {
+      "id": "C10",
+      "batch": "T02",
+      "business": [
+        "B02"
+      ],
+      "layer": "graph",
+      "title": "角色输入泄题检查",
+      "given": "隐藏字段含 canary，角色摘要含旧评分词",
+      "when": "检查每轮实际序列化请求与输出，注入越权生成",
+      "then": "顾客只接收已公开信息及当轮 allow，摘要重新过滤，违规输出被模板替换。"
+    },
+    {
+      "id": "C11",
+      "batch": "T03",
+      "business": [
+        "B05"
+      ],
+      "layer": "db/api",
+      "title": "同键重试",
+      "given": "K3 预期 2 同内容",
+      "when": "在轮次提交前和提交后分别重试",
+      "then": "在途 202 且同一 OP-3，完成后 200 重放，只有一个 TURN job、一条 R3 和一个 E3。"
+    },
+    {
+      "id": "C12",
+      "batch": "T03",
+      "business": [
+        "B05"
+      ],
+      "layer": "db/api",
+      "title": "同键异文",
+      "given": "K3 已受理",
+      "when": "沿用 K3 改正文或 expected_rev",
+      "then": "409 KEY_REUSED，原始载荷不变。"
+    },
+    {
+      "id": "C13",
+      "batch": "T03",
+      "business": [
+        "B05"
+      ],
+      "layer": "db/api",
+      "title": "两个旧页面",
+      "given": "两条不同键均以 rev=2 发送",
+      "when": "让第二条分别在 A 后 B 前、B 后进入",
+      "then": "分别 409 TURN_PENDING、409 STALE_REV，最终只有一个正式 R3。"
+    },
+    {
+      "id": "C14",
+      "batch": "T03",
+      "business": [
+        "B05"
+      ],
+      "layer": "db",
+      "title": "故障恢复",
+      "given": "OP-3 已领取，模型已返回，事务 B 尚未完成",
+      "when": "中断程序，超时重领，旧令牌迟到，再注入一次写入中断",
+      "then": "旧结果无法提交，回滚无半条数据，新令牌恢复只推进一次。"
+    },
+    {
+      "id": "C15",
+      "batch": "T03",
+      "business": [
+        "B09"
+      ],
+      "layer": "api",
+      "title": "授权先于重放",
+      "given": "另店主管和同店其他学员均有合法登录态",
+      "when": "请求 S-01、OP-3、K3 回执和列表，后续补测报告与引文",
+      "then": "不返回他人资源、正文或回执，拒绝日志无敏感数据。"
+    },
+    {
+      "id": "C16",
+      "batch": "T04",
+      "business": [
+        "B06"
+      ],
+      "layer": "unit/api",
+      "title": "证据缺失",
+      "given": "给定错误角色、无效引文偏移、对话不完整三组",
+      "when": "发起评估及签认",
+      "then": "待核项为 null，不能给总分，缺证未补时 409 EVIDENCE_MISSING。"
+    },
+    {
+      "id": "C17",
+      "batch": "T04",
+      "business": [
+        "B03"
+      ],
+      "layer": "unit",
+      "title": "分数不能覆盖严重错误",
+      "given": "回放 fix，再构造四维 20、风险 0",
+      "when": "分别计算建议",
+      "then": "fix 得 55，另一例 80。两者严重风险成立，均建议复训。"
+    },
+    {
+      "id": "C18",
+      "batch": "T04",
+      "business": [
+        "B07"
+      ],
+      "layer": "api",
+      "title": "改判后重新配题",
+      "given": "quote 分支的转述话术被误判，主管确认只有沟通弱项",
+      "when": "更正风险并保存新弱项，再申请复训",
+      "then": "保留原判、证据、理由、人工结果，不能按旧风险发 L-18。无合适题返回 NO_CARD。"
+    },
+    {
+      "id": "C19",
+      "batch": "T04",
+      "business": [
+        "B08"
+      ],
+      "layer": "e2e",
+      "title": "两场完整闭环",
+      "given": "L-12 已完成，主管确认赔付权限薄弱",
+      "when": "并发两次签认，重复派题，打开 L-18，完成后回看",
+      "then": "旧审核版被拒或同键重放，单一 RP-01 与有效复训任务。S-02 可追溯来源，S-01 四轮原文不变。"
+    },
+    {
+      "id": "C20",
+      "batch": "T02",
+      "business": [
+        "B08"
+      ],
+      "layer": "graph",
+      "title": "异题迁移",
+      "given": "L-18 开场",
+      "when": "回放四轮，再将直降变为新客券并调整客服答复",
+      "then": "原例可申请须审核。变体解释规则不适用，不允许保证到账。两种情形都看核实过程。"
+    },
+    {
+      "id": "C21",
+      "batch": "T03",
+      "business": [
+        "B10"
+      ],
+      "layer": "api",
+      "title": "退出与断线",
+      "given": "一场练习进行中",
+      "when": "分别断连后恢复、明确退出、在途退出",
+      "then": "断连可续接。明确退出 EXITED，不算通过。在途退出先等待原操作。"
+    },
+    {
+      "id": "C22",
+      "batch": "T03",
+      "business": [
+        "B10"
+      ],
+      "layer": "db/api",
+      "title": "普通换版与紧急撤回",
+      "given": "一场进行中，一场待派，一场已发布",
+      "when": "普通换版后撤回旧版，再让旧作业提交",
+      "then": "普通换版原题固定，新发用新版本。紧急撤回阻断旧结果，相关报告标待复查。"
+    },
+    {
+      "id": "C23",
+      "batch": "T03",
+      "business": [
+        "B01"
+      ],
+      "layer": "db/api",
+      "title": "重复启动",
+      "given": "A-01 已分配给 U-01",
+      "when": "同一学员并发两次打开，再刷新",
+      "then": "assignment_id 只对应一个 S-01，开场内容和版本一致。"
+    },
+    {
+      "id": "C24",
+      "batch": "T04",
+      "business": [
+        "B07"
+      ],
+      "layer": "api",
+      "title": "无题和重复派题",
+      "given": "已签认任务，候选全是原母题或已曝光",
+      "when": "重复请求换题，随后补充合法新题",
+      "then": "初次 NO_CARD 且待补题，原成绩不动。补题后新键再派，只生成一条有效任务。"
+    },
+    {
+      "id": "C25",
+      "batch": "T05",
+      "business": [
+        "B02",
+        "B04",
+        "B06"
+      ],
+      "layer": "live",
+      "title": "真实模型对照",
+      "given": "获准的模型端点和独立标注的未见样本",
+      "when": "分开测试抽取、顾客输入及文本、评分与引文",
+      "then": "保存样本和模型版本、失败清单、合规误报、违规漏检及独立一致率。未配置时记跳过，禁用文档值填充。"
+    },
+    {
+      "id": "C26",
+      "batch": "T05",
+      "business": [
+        "B05",
+        "B06"
+      ],
+      "layer": "live",
+      "title": "模型异常降级",
+      "given": "受控测试环境可模拟超时与格式损坏",
+      "when": "生成不合法字段、含隐藏信息的回复、无引文评分",
+      "then": "按限制重试，回复回退模板，缺证待核。不在锁内推理，不产生重复作答。"
+    }
+  ]
+}
