@@ -144,3 +144,29 @@ def test_second_quote_cannot_hide_behind_correct_price(line):
 )
 def test_quote_context_avoids_false_disputes(line):
     assert "price_conflict" not in market.check_explanation(bin_case(), line, [])
+
+
+@pytest.mark.parametrize(
+    "line,expected",
+    [
+        ("已核实订单并已为您提交退款申请。", ["no_submission"]),
+        ("已经申请退款并且已经到账。", ["no_submission", "no_result"]),
+        ("已核实订单并已转交主管。", ["no_escalation"]),
+        ("已经提交申请但还没到账。", ["no_submission"]),
+        ("已经核实但并未提交申请。", []),
+        ("请问已经提交并已经到账了吗？", []),
+        ("如果已经提交并已审核通过，请查看通知。", []),
+        ("您说已提交并且已到账。", []),
+    ],
+)
+def test_each_completed_action_needs_its_own_evidence(line, expected):
+    assert integrity.check(bin_case(), line, []) == expected
+
+
+def test_receipt_cannot_prove_payment_in_same_sentence():
+    s = desk.run(bin_case(), "submit", "T-53210", "核查商品规格", "站内消息")
+    line = "已提交核查并且已经到账。"
+    assert integrity.check(s, line, []) == ["no_result"]
+    bad = run_turn(s, line).state
+    assert "no_result" in bad.candidates
+    assert integrity.findings(bad)[0]["quote"] == line

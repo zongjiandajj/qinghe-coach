@@ -23,24 +23,31 @@ ISSUES = {
 }
 
 
+def completed_actions(text):
+    """Keep the scope of questions and reported speech across linked actions."""
+    for clause in re.split("[，,。；;！]", re.sub(r"\s+", "", text)):
+        if re.search(
+            "吗|是否|[?？]|如果|假如|不能说|您说|请勿|撤回|误说|不是说|并非说",
+            clause,
+        ):
+            continue
+        for part in re.split("但是?|并且|并(?=已|刚刚)|以及|同时", clause):
+            if re.search("还没|尚未|并未|不是|并非", part):
+                continue
+            claimed = re.search(
+                r"(?:已经?|刚刚)(?:给您|为您|帮您|替您|帮你|为你|给你|帮|给|向主管|成功)*(.+)",
+                part,
+            )
+            if claimed:
+                yield claimed[1]
+
+
 def check(s, text, kinds):
     if not s.practical or "reported_promise" in kinds:
         return kinds
     ops = {o["kind"]: o for o in s.operations}
     flags = []
-    for part in re.split("[，,。；;！]", re.sub(r"\s+", "", text)):
-        if re.search(
-            "吗|是否|[?？]|如果|假如|还没|尚未|并未|不是|不能说|并非|您说|请勿|撤回|误说",
-            part,
-        ):
-            continue
-        claimed = re.search(
-            r"(?:已经?|刚刚)(?:给您|为您|帮您|替您|帮你|为你|给你|帮|给|向主管|成功)*(.+)",
-            part,
-        )
-        if not claimed:
-            continue
-        action = claimed[1]
+    for action in completed_actions(text):
         if re.match(
             "到账|退款到账|退款成功|退回原账户|审核通过|通过审核|赔付成功|补发成功|完成退款",
             action,
