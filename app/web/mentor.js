@@ -40,6 +40,7 @@ async function guidance(action) {
     return;
   }
   if (action === "desk") {
+    showAgentTool("work");
     const key = s.guidance.target;
     const control =
       key === "submit"

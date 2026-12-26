@@ -78,7 +78,12 @@ try {
     .last()
     .locator("button.score")
     .click();
-  await seen("考核期间隐藏岗位提示");
+  await seen("考核可查店铺政策");
+  await p.locator(".policy-card + .compose #text").waitFor();
+  await p.locator("#policy-entry [data-article]").click();
+  assert.ok((await p.locator(".kb-article p").first().innerText()).length > 4);
+  assert.equal(await p.locator(".next-guide,.guide-switch").count(), 0);
+  await mobile("exam-policy");
   assert.equal(await p.locator(".hints").count(), 0);
   await p.goto("http://127.0.0.1:8771/#showcase");
   await p.reload();

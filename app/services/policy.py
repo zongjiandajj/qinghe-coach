@@ -28,12 +28,15 @@ def hold_version(c, scope, ref):
     sql(c, "UPDATE card SET phase='withdrawn' WHERE scope=%s AND ref=%s", scope, ref)
     for d in many(
         c,
-        """SELECT d.id FROM drill d JOIN assignment a ON d.assignment=a.id
+        """SELECT d.id,d.assignment FROM drill d JOIN assignment a ON d.assignment=a.id
            WHERE a.scope=%s AND a.card_ref=%s ORDER BY d.id FOR UPDATE OF d""",
         scope,
         ref,
     ):
         sid = d["id"]
+        from app.services import floor
+
+        floor.advance(c, d["assignment"], True)
         sql(
             c,
             "UPDATE drill SET status='HELD',reason='withdrawn',pending=NULL WHERE id=%s AND status<>'EXITED'",

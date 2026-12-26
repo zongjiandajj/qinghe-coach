@@ -133,6 +133,7 @@ try {
   await shot("ready");
   await act("takeGrowth");
   await focus("独立考核");
+  await p.locator(".policy-card + .compose #text").waitFor();
   assert.equal(
     await p.locator(".next-guide,.hints,.guide-switch,.aside .note").count(),
     0,

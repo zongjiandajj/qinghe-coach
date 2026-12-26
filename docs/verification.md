@@ -14,6 +14,10 @@
 
 `docker compose up --build --wait` 在本机 8783 端口启动离线体验版。容器从 Python 3.11 Bookworm 构建环境复制 Python 和依赖，使用 PostgreSQL 16 Bookworm 提供的数据库程序，无需安装宿主机版 pgserver。仅映射本机 HTTP 端口，未挂载宿主机数据或密钥。GET /health 检查服务和数据库读权限，不验证云端或后台进程。实测环境为 Docker Desktop、Linux ARM64 容器。GitHub 托管运行器尚未实测。
 
+## v1.0 本机验证
+
+见[本版验收记录](v1.md)，下方保留旧版数据以便追溯。
+
 ## v0.13 本机验证
 
 ```bash

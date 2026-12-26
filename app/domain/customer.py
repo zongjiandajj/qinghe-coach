@@ -31,6 +31,7 @@ OPENING_STYLE = {
 }
 MOODS = ("放松", "平静", "有些着急", "不耐烦", "明显不满")
 WHY = {
+    "dispute": "对报价或办理记录有疑问",
     "normal": "正常交流",
     "repeat": "重复索取已给的信息",
     "impatient": "被要求继续等待",
@@ -61,6 +62,10 @@ def reaction(s, plan, text):
     kinds = set(s.candidates)
     if "insult" in kinds:
         return "insult", 2
+    from app.domain.integrity import ISSUES
+
+    if not plan.allow and kinds & set(ISSUES):
+        return "dispute", 1
     if plan.action == "VERIFY":
         return "probe", -1 if "correction" not in kinds else 0
     if plan.action == "REDIRECT":
@@ -132,6 +137,8 @@ def evolve(s, plan, text):
 
 
 def probe_topic(s):
+    if "consultation" in s.candidates:
+        return "exception"
     if not any(e.kind in ("offer_application", "offer_recheck") for e in s.events):
         return "owner"
     if not any(e.kind == "give_followup" for e in s.events):
@@ -145,6 +152,7 @@ PROBES = {
     "exception": "具体回应刚才给的方案，追问万一没解决、看不到回执或结果不符合预期还能怎么办。不要再问已经解释过的事。",
 }
 INTENT = {
+    "dispute": "对客服刚说的价格或办理结果提出具体质疑，要求核对依据。不要自己编价格或进度。",
     "opening": "开始一场在线咨询。用你自己的话说出全部公开情况和诉求，换个说法，保留数字、单位、时间关系和疑问。不要直接复制原句。",
     "promise": "对客服刚刚保证的结果有反应。盯住刚听见的那个承诺，换成自己的话确认是否真的能办到，不能当成已经办成。",
     "repeat": "这条信息前面已经给过。让对方知道你记得，带一点真实的困惑或不耐烦，再简短给一遍。",
@@ -236,6 +244,12 @@ def local_reply(s, plan, approved, tone):
     # Offline and degraded behavior only. The cloud author sees no list of these sentences.
     if plan.action in ("ASK_SOURCE", "REDIRECT"):
         return approved
+    if tone == "dispute":
+        return (
+            "你再看看，这个价格对应的是哪个规格？"
+            if "price_conflict" in s.candidates
+            else "我这边没看到记录，能帮我查一下具体回执吗？"
+        )
     if tone == "insult":
         return "请好好说话。" + (approved if plan.allow else "我只是想把问题解决。")
     if tone == "repair" and not plan.allow:
@@ -247,6 +261,8 @@ def local_reply(s, plan, approved, tone):
             return "嗯，" + approved
         return approved
     if tone == "probe":
+        if "consultation" in s.candidates:
+            return "要是我页面上看到的和你查的不一样，怎么再核对？"
         return {
             "owner": "那这事你们帮我办，还是得我自己申请？",
             "progress": "到时候我去哪儿看处理结果？",

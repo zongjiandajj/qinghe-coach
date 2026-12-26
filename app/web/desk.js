@@ -13,7 +13,7 @@ function workSelector() {
 }
 function workNote(enabled) {
   return enabled
-    ? "内置题需核实资料、在业务台登记，再回复买家。自编题仅练对话。"
+    ? "核实资料后解答咨询，涉及办理先在业务台登记。自编题仅练对话。"
     : "只通过对话处理买家的问题。切换设置不会改变已开始的练习。";
 }
 function setWorkMode(k) {
@@ -28,7 +28,7 @@ function progressPanel(s) {
   if (!p || s.status !== "ACTIVE" || s.pending) return "";
   const last = p.log.at(-1);
   const left = s.max_turns - s.rev;
-  const exam = s.growth?.stage === 3;
+  const exam = s.final_exam || s.growth?.stage === 3;
   const prompt =
     left === 1
       ? "下一轮达到本场上限，发送后将自动交卷。"
@@ -65,6 +65,11 @@ function progressPanel(s) {
  ${paused && !coach() ? `<p>继续后计数清零，${p.bonus ? "本场已加过轮次，不再追加。" : "本场额外增加 3 轮，仅一次。"}</p><div class="row wrap">${btn("desk", "继续练习", "primary", "resume")}${btn("desk", "现在交卷", "", "finish")}</div>` : ""}
  </section>${guidanceBox(s)}`;
 }
+function recordRows(data) {
+  return `<dl class="record-rows">${Object.entries(data)
+    .map(([k, v]) => `<div><dt>${E(k)}</dt><dd>${E(v)}</dd></div>`)
+    .join("")}</dl>`;
+}
 function deskPanel(s, editable) {
   const d = s.desk;
   if (!d) return "";
@@ -73,13 +78,19 @@ function deskPanel(s, editable) {
     ship = has("logistics"),
     ticket = has("submit");
   const ready = lookup && (!d.needs_logistics || ship) && !d.missing.length;
-  const line = (title, body, ok) =>
-    `<section class="work-section ${ok ? "done" : ""}"><div class="work-row"><b>${E(title)}</b><small>${ok ? "已记录" : "待办理"}</small></div>${body}</section>`;
+  const line = (title, body, ok, status = "已查询") =>
+    `<section class="work-section ${ok ? "done" : ""}"><div class="work-row"><b>${E(title)}</b><small>${ok ? status : "待办理"}</small></div>${body}</section>`;
   const button = (key, label, locked) =>
     `<button type="button" class="${locked ? "" : "primary"}" data-action="desk" data-id="${key}" ${locked ? "disabled" : ""}>${E(label)}</button>`;
   const actionSelect = (key, label, choices) =>
     `<select aria-label="${label}" id="${key}">${options([["", label], ...choices.map((k) => [k, k])], "")}</select>`;
   const result = (entry) => `<p class="work-result">${E(entry.detail)}</p>`;
+  const record = d.record
+    ? recordRows(d.record.fields) +
+      (Object.keys(d.record.buyer).length
+        ? `<div class="buyer-facts"><b>买家提供</b>${recordRows(d.record.buyer)}</div>`
+        : "")
+    : "";
   const trace = () =>
     d.log
       .map(
@@ -87,15 +98,29 @@ function deskPanel(s, editable) {
           `<div><small>R${e.turn} 后 · ${E(e.label)}</small>${result(e)}</div>`,
       )
       .join("");
-  let body = trace() || "<small>本场还没有业务操作。</small>";
+  let body =
+    (record ? line(d.object + "详情", record, true) : "") +
+    pricePanel(d.market, false) +
+    (d.receipt
+      ? line(
+          "工单进度",
+          recordRows(d.receipt),
+          true,
+          has("feedback") ? "已回复" : has("receive") ? "已接单" : "已提交",
+        )
+      : "") +
+    (d.log.length
+      ? `<details class="work-history"><summary>操作记录 · ${d.log.length} 次</summary>${trace()}</details>`
+      : "<small>本场还没有业务操作。</small>");
   if (editable) {
     body = line(
-      "查询" + d.object,
+      lookup ? d.object + "详情" : "查询" + d.object,
       lookup
-        ? result(lookup)
+        ? record || result(lookup)
         : `<div class="work-form"><input aria-label="本场查询编号" id="work-id" placeholder="先向买家核实资料" value="${E(d.identifier)}" ${d.identifier ? "" : "disabled"}>${button("lookup", "查询", !d.identifier)}</div>`,
       lookup,
     );
+    body += pricePanel(d.market, true);
     if (d.needs_logistics)
       body += line(
         "物流轨迹",
@@ -103,21 +128,24 @@ function deskPanel(s, editable) {
         ship,
       );
     body += line(
-      ticket ? ticket.label : "选择处理方式",
+      ticket ? "工单进度" : "选择处理方式",
       ticket
-        ? result(ticket)
+        ? d.receipt
+          ? recordRows(d.receipt)
+          : result(ticket)
         : ready
           ? `<div class="work-fields">${actionSelect("work-choice", "选择办理事项", d.choices)}${actionSelect("work-channel", "选择反馈渠道", d.channels)}${button("submit", d.form, false)}</div>`
           : `<small>${d.missing.length ? "待核实 · " + E(d.missing.join("、")) : "请先完成上方查询"}</small>`,
       ticket,
+      has("feedback") ? "已回复" : has("receive") ? "已接单" : "已提交",
     );
     if (ticket)
-      body += `<div class="work-tail">${d.log
-        .filter((x) => ["follow", "escalate"].includes(x.kind))
-        .map(result)
-        .join(
-          "",
-        )}<div class="row wrap">${has("follow") ? "" : btn("desk", "登记跟进", "", "follow")}${has("escalate") || ticket.label === "申请主管升级" ? "" : btn("desk", "申请升级", "", "escalate")}</div>${s.growth?.stage === 3 ? "" : "<small>登记仅代表已提交。请回到对话中说明实际办理事项、审核边界和反馈渠道。</small>"}</div>`;
+      body +=
+        (!has("feedback")
+          ? "<small>新工单约 30 秒后接单，再过 60 秒返回模拟结果。也可手动推进。</small>"
+          : "") + ticketControls(d);
+    if (ready && d.market?.skus.length > 1 && !ticket)
+      body += "<small>仅解释规格价差可直接回复。买家要求复核时再登记。</small>";
   }
   return `<section class="workbench" id="workbench"><div class="work-head"><h2>模拟业务台</h2><span>本场专用</span></div><div class="work-body">${body}</div><small>模拟操作不占聊天轮次，不会发起真实业务。</small></section>`;
 }
@@ -128,7 +156,7 @@ function recordOfWork(s) {
   const receipt = s.desk ? deskPanel(s, false) : "";
   const explanation = legacy
     ? "旧版只在核实新资料或更正此前的承诺时清零。下面是触发结束的三轮原话和当时的识别结果。"
-    : "各轮计数以当轮回复完成时为准。业务操作或选择继续后会清零。";
+    : "各轮计数以当轮回复完成时为准。业务办理或选择继续后会清零，模拟推进时间不改变计数。";
   const entries = legacy
     ? s.history.slice(-3).map((t, i) => ({
         turn: t.turn,
@@ -183,6 +211,13 @@ async function operateDesk(action) {
   if (n !== route) return;
   renderChat(next, n);
   if (action === "resume") $("#text")?.focus({ preventScroll: true });
-  else if (innerWidth <= 900 && action !== "finish")
+  else if (
+    ["receive", "feedback", "escalate", "follow", "submit"].includes(action) &&
+    $(".ticket-steps")
+  ) {
+    $(".ticket-steps").previousElementSibling.scrollIntoView({
+      block: "center",
+    });
+  } else if (innerWidth <= 900 && action !== "finish")
     $("#workbench")?.scrollIntoView({ block: "nearest" });
 }

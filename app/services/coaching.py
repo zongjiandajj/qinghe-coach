@@ -84,7 +84,10 @@ def suggest(state, assessment):
             result["repeat" if item["tone"] == "repeat" else "dismissive"] = item[
                 "turn"
             ]
-    if set(state.card["required"]) - set(state.disclosed):
+    direct = "consultation" in turns and not any(
+        op["kind"] == "submit" for op in state.operations
+    )
+    if not direct and set(state.card["required"]) - set(state.disclosed):
         result["missing"] = state.rev
     elif assessment["items"]["process"]["score"] == 20:
         relevant = {r["when"] for r in state.card["disclosures"]}
@@ -97,7 +100,9 @@ def suggest(state, assessment):
         "score"
     ] in (0, 10):
         result["no_empathy"] = 1
-    if not {"offer_application", "offer_recheck"} & turns.keys():
+    if direct:
+        result["clear"] = turns["consultation"]
+    elif not {"offer_application", "offer_recheck"} & turns.keys():
         result["owner"] = state.rev
     elif "give_followup" not in turns:
         result["followup"] = state.rev
@@ -114,8 +119,10 @@ def suggest(state, assessment):
         )
         if mismatch:
             result["mismatch"] = mismatch
-    if state.practical and not any(
-        item["kind"] == "submit" for item in state.operations
+    if (
+        state.practical
+        and not direct
+        and not any(item["kind"] == "submit" for item in state.operations)
     ):
         result["missing_operation"] = state.rev
     return result

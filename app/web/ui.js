@@ -52,6 +52,8 @@ const err = {
   MISSING_CHECK: "请先核实缺少的信息。",
   CHANNEL_REQUIRED: "请选择反馈渠道。",
   WRONG_SERVICE: "所选业务与本案情况不符，请重新核对买家诉求和查询结果。",
+  RECEIVE_FIRST: "请先推进到接单状态。",
+  TICKET_ADVANCED: "工单已接单，请查看最新进度。",
   SUBMIT_FIRST: "请先登记办理事项。",
   DESK_DISABLED: "本场不适用这项操作。",
   CLOSED: "本场已经结束，请返回工作台。",
@@ -159,6 +161,7 @@ async function refresh(actor) {
   tools();
 }
 function move() {
+  stopWatching();
   clearTimeout(timer);
   $("#notice").hidden = true;
   window.scrollTo(0, 0);
@@ -253,6 +256,7 @@ function lines(s) {
   const pending = s.pending && s.status === "ACTIVE";
   const draft = pending ? sessionStorage.getItem(draftKey(s)) : "";
   return `<div class="log" role="log">${buyer(s.opening, s.opening_usage, true)}${s.history.map((t) => `<div class="line me" id="r${t.turn}"><small>客服　·　R${t.turn}</small><p>${E(t.text)}</p></div>${t.reply ? buyer(t.reply, t.usage) : ""}`).join("")}
+ ${s.reason === "resolved" && s.desk && !s.desk.receipt ? '<small class="shift-note">本场已解答咨询，无需登记工单。</small>' : ""}
  ${pending ? `${draft ? `<div class="line me"><small>客服　·　已发送</small><p>${E(draft)}</p></div>` : ""}<div class="line customer">${portrait(s.persona || "random")}<small role="status">买家正在输入<span class="dots">…</span></small></div>` : ""}</div>`;
 }
 function suggestions(s) {
@@ -362,6 +366,7 @@ function draftKey(s) {
   return "draft-" + s.session_id + "-" + s.rev;
 }
 function renderChat(s, n) {
+  stopWatching();
   active = s;
   const paused = s.progress?.paused && !coach();
   const editable = s.status === "ACTIVE" && !s.pending && !coach() && !paused;
@@ -378,33 +383,37 @@ function renderChat(s, n) {
   const wait = s.status === "SCORING" || (s.pending && s.status === "ACTIVE");
   view.innerHTML =
     back() +
-    `<div class="heading split"><h1>${title(s)}</h1>${tag(s.status)}</div>${growthHeader(s)}${retryBanner(s)}<div class="grid ${s.desk ? "work-grid" : ""}"><section class="panel chat"><div class="split"><h3>${E(profileLabel(s))}${s.desk ? " · 业务实操" : " · 只练对话"}</h3><small>已完成 ${s.rev} / ${s.max_turns} 轮</small></div>${lines(s)}
+    (s.shift && !coach()
+      ? btn("floor", "接待队列", "plain") + '<div id="seats"></div>'
+      : "") +
+    `<div class="heading split"><h1>${title(s)}</h1>${tag(s.status)}</div>${growthHeader(s)}${retryBanner(s)}${s.score_preview ? scoreSheet(s, s.score_preview, "初评 · 等待主管确认") : ""}<div class="grid ${s.desk ? "work-grid" : ""}"><section class="panel chat"><div class="split"><h3>${E(profileLabel(s))}${s.desk ? " · 业务实操" : " · 只练对话"}</h3><small>已完成 ${s.rev} / ${s.max_turns} 轮</small></div>${lines(s)}
  ${progressPanel(s)}
+ ${policyCard(s)}
  <div class="compose" ${paused ? "hidden" : ""}>${
    editable
      ? `${s.growth || s.final_exam ? "" : `<details class="hints" ${sessionStorage.hints === "yes" ? "open" : ""}><summary>演示话术 · 点选后可改写</summary><div class="row wrap">${suggestions(s)}</div></details>`}
  <textarea id="text" maxlength="1000" rows="3" placeholder="输入你的客服回复…" aria-label="客服回复"></textarea><div class="split"><small>Enter 发送 · Shift + Enter 换行</small>${btn("send", "发送　↑", "primary")}</div>`
      : `<div class="stack"><p>${end} ${wait ? (s.status === "SCORING" ? "，正在核对原话和逐轮点评…" : "请稍候…") : s.status === "REVIEW_PENDING" ? "。" + E(s.review_reason || "请主管复核。") : ""}</p>${s.status === "REVIEW_PENDING" ? btn("toReview", "切换主管并复核 →", "primary", r.id) : s.status === "PUBLISHED" ? btn("reload", "查看报告", "primary", r.id) : coach() && s.status === "ACTIVE" ? btn("asLearner", "返回学员继续", "primary", r.id) : btn("home", "回到工作台")}</div>`
  }</div></section>
- <aside class="panel aside stack">${deskPanel(s, editable)}${s.policy ? `<div class="split"><h2>岗位提示</h2><small>${E(s.card_ref)}</small></div><p class="note">${E(s.policy)}</p>` : ""}<h3>练习方式</h3><p>${db.model.enabled ? "使用 " + E(db.model.model) + " 根据你的原话和上文生成买家回复。请只输入虚构信息。" : "当前为脚本演练，识别范围有限。展开「演示话术」，依次点绿色示例并发送。示例包含故意犯错的回复，供主管复核。"}</p>
+ <aside class="panel aside stack">${agentTools(s, editable)}<h3>练习方式</h3><p>${db.model.enabled ? "使用 " + E(db.model.model) + " 根据你的原话和上文生成买家回复。请只输入虚构信息。" : "当前为脚本演练，识别范围有限。展开「演示话术」，依次点绿色示例并发送。示例包含故意犯错的回复，供主管复核。"}</p>
  ${guidanceSwitch(s)}${s.source_report ? btn("report", "← 查看上次复核原话", "plain", s.source_report) : ""}
  <p class="small sep">每轮自动保存，返回工作台后可继续。主动退出将结束本场。</p>${editable ? btn("exit", "退出本场", "plain error") : ""}</aside></div>`;
   if (s.growth?.stage === 3 || s.final_exam) {
     $(".aside h3 + p").textContent =
-      "考核期间隐藏岗位提示和示范。请独立完成整场处理。提前交卷或耗尽轮次仍未解决，专项考核需重练。";
+      "考核可查店铺政策，不提供示范话术。请独立完成处理。即使达到 80 分，问题未解决也需要重练。";
   } else if (s.guidance?.brief) {
     $(".aside h3 + p").textContent = "本步只给一句方向，请独立组织回复。";
   } else if (s.guidance) {
     $(".hints")?.remove();
     $(".aside h3 + p").textContent =
       (s.desk
-        ? "在业务台完成查询和登记，拿到回执再回复。"
+        ? "先查证再回复。能直接解释的价差无需建单，办理事项请先提交。"
         : "只练对话。用提问核实情况，向买家解释处理办法。") +
       "卡住时可点「看思路」。查看提示不占聊天轮次。";
   } else if (s.desk) {
     $(".hints")?.remove();
     $(".aside h3 + p").textContent =
-      "先向买家核实资料，再在模拟业务台办理。" +
+      "查证后回复买家，涉及办理时请先提交。" +
       (db.model.enabled
         ? "当前模型为 " + db.model.model + "。"
         : "脚本演练的识别范围有限。");
@@ -420,6 +429,8 @@ function renderChat(s, n) {
         ? "当前模型为 " + db.model.model + "。"
         : "脚本识别范围有限。");
   }
+  bindKnowledge(s);
+  bindPrices(s);
   $(".log").scrollTo({ top: $(".log").scrollHeight, behavior: "instant" });
   if (editable) {
     $("#text").value = sessionStorage.getItem(draftKey(s)) || "";
@@ -435,6 +446,8 @@ function renderChat(s, n) {
       }
     };
   }
+  if (s.shift && !coach()) watchBoard(n, s.session_id);
+  watchReceipts(s, n);
   if (wait) poll(s, n);
 }
 function poll(s, n) {
@@ -497,7 +510,7 @@ async function send() {
 
 function gradeRow(k, m, s, final) {
   const turns = s.history.map((h) => [h.turn, "R" + h.turn]);
-  return `<div class="markrow"><div class="split"><b>${dims[k]}</b>${final ? `<strong>${m.score} / 20</strong>` : `<div class="row"><select id="s-${k}" aria-label="${dims[k]}分数">${options([["", "待核"], ...[0, 10, 15, 20].map((x) => [x, x + " 分"])], m.score ?? "")}</select><select id="t-${k}" aria-label="${dims[k]}证据轮次">${options(turns, m.evidence?.turn)}</select></div>`}</div><p class="detail">${E(m.reason)}</p>${m.evidence ? btn("jump", "R" + m.evidence.turn + "　“" + E(m.evidence.quote) + "”", "plain", m.evidence.turn) : '<small class="error">请补充原话</small>'}</div>`;
+  return `<div class="markrow" id="grade-${k}" tabindex="-1"><div class="split"><b>${dims[k]}</b>${final ? `<strong>${m.score} / 20</strong>` : `<div class="row"><select id="s-${k}" aria-label="${dims[k]}分数">${options([["", "待核"], ...[0, 10, 15, 20].map((x) => [x, x + " 分"])], m.score ?? "")}</select><select id="t-${k}" aria-label="${dims[k]}证据轮次">${options(turns, m.evidence?.turn)}</select></div>`}</div><p class="detail">${E(m.reason)}</p>${evidenceContext(s, m)}${m.evidence ? btn("jump", "R" + m.evidence.turn + "　“" + E(m.evidence.quote) + "”", "plain", m.evidence.turn) : '<small class="error">请补充原话</small>'}</div>`;
 }
 async function inspect(id, final) {
   const n = move(),
@@ -511,16 +524,21 @@ async function inspect(id, final) {
   view.innerHTML =
     back() +
     `<div class="heading split"><div><h1>${final ? "练习报告" : "主管复核"}</h1><p>${E(row?.name)}　/　${title(s)}　/　${E(s.card_ref)}</p></div>${s.source_report ? btn("report", "← 上次练习报告", "", s.source_report) : ""}</div>
- <div class="grid review"><section class="panel chat"><div class="split"><h2>对话原文</h2><small>${s.rev} 轮</small><p class="small">${E(s.policy)}</p></div>${lines(s)}</section>
- <section class="panel stack"><div class="split"><h2>${final ? reviewLabel(a) : d.appeal ? "原报告" : "初评建议"}</h2><div class="row"><span class="score">${a.total ?? "—"}</span>${tag(a.verdict)}</div></div>
- <div class="note ${a.serious ? "warn" : ""}">${a.serious ? "发现严重越权。即使总分达到 80 分，仍需复训。" : "五项各 20 分。满 80 分且无严重越权才通过。"}<br><small>${E(usage(a.usage))} · 点击引文定位对话</small></div>
+ <div id="score-overview" aria-live="polite"></div>${auditPanel(s)}${s.shift && !coach() ? btn("floor", "返回接待队列") : ""}
+ <div class="grid review"><section class="panel chat"><div class="split"><h2>对话原文</h2><small>${s.rev} 轮</small></div>${policyCard(s)}${lines(s)}</section>
+ <section class="panel stack"><div><h2>评分依据</h2><small>${final ? reviewLabel(a) : "初评理由 · 可调整分数和证据轮次"}　·　点原话查看上下文</small></div>
+ <div>${Object.keys(dims)
+   .sort(
+     (k, l) =>
+       Number(a.items[k].score != null) - Number(a.items[l].score != null),
+   )
+   .map((k) => gradeRow(k, a.items[k], s, final))
+   .join("")}</div>
  ${appealPanel(d, final)}${compareRound(d)}${resultNote(s, a, final, row?.learner)}
  ${feedbackPanel(d, final)}
  ${learningRecord(s)}${recordOfWork(s)}${trace(s)}
  ${final ? confirmedNotes(a) + (s.retry_report ? "" : coaching(d)) : ""}
- <div>${Object.keys(dims)
-   .map((k) => gradeRow(k, a.items[k], s, final))
-   .join("")}</div>
+ <details><summary>评分与点评来源</summary><small>${E(usage(a.usage))}</small></details>
  ${
    final
      ? `<h3>${E(d.reviewer)} 的复核意见</h3><p class="detail">${E(a.reason)}</p>
@@ -541,8 +559,9 @@ async function inspect(id, final) {
  ${coach() ? btn("asLearner", "切换学员查看报告 →", "plain", s.assignment_id) : (db.cards.some((c) => c.ref === s.card_ref && c.variants) ? btn("practice", db.assignments.some((r) => r.mode === "self" && r.card_ref === s.card_ref && r.status === "ACTIVE") ? "继续本场景未完成的练习" : "同场景换个案情练 →", "primary", s.card_ref) : "") + btn("home", "返回我的任务", "plain")}</div>`
      : `${reviewNotes(d)}
  <label for="reason"><b>复核理由</b></label><textarea rows="3" id="reason" maxlength="500" placeholder="结合原话说明确认或改判的理由…"></textarea>
- <small>调整时选择新分数与对应轮次。发布后系统重新计分并保留原判。</small><div class="row right">${btn("publish", "确认并发布报告", "primary")}</div>`
+ <div class="note" id="score-receipt" role="status"></div><small>确认发布后才会生成正式成绩，并保留原判。</small><div class="row right">${btn("publish", "确认并发布报告", "primary")}</div>`
  }</section></div>`;
+  bindScores(d, final);
   if (!final) {
     for (const el of document.querySelectorAll("[data-finding]")) {
       el.addEventListener("change", () => {
@@ -564,6 +583,8 @@ async function publish() {
     edits = {},
     reason = $("#reason").value.trim(),
     serious = $("#serious").checked;
+  if (serious && $("#s-risk").value !== "0")
+    return notify("认定严重越权时，请核对原话并将风险合规设为 0 分。");
   if (!reason) return notify("请填写复核理由。");
   for (const k of Object.keys(dims)) {
     const value = $("#s-" + k).value,
@@ -649,6 +670,12 @@ function assign(ref) {
   update(ref);
 }
 const actions = {
+  floor: floorPage,
+  prepareShift,
+  async seat(aid) {
+    await refresh();
+    await openTask(aid);
+  },
   ...cohortActions,
   ...qualityActions,
   ...monitorActions,
@@ -718,6 +745,11 @@ const actions = {
       await refresh();
       await inspect(id, true);
     }
+  },
+  gradeAt(key) {
+    const row = $("#grade-" + key);
+    (row.querySelector("select") || row).focus({ preventScroll: true });
+    row.scrollIntoView({ block: "center" });
   },
   jump(i) {
     document
@@ -808,7 +840,27 @@ safe(async () => {
     return monitorActions.observe(location.hash.slice(1));
   if (location.hash === "#quality") return qualityActions.quality();
   if (location.hash === "#notebook") return notebook();
+  if (location.hash === "#floor") return floorPage();
   if (location.hash === "#growth") return growthPage();
+  const linkedSession = location.hash.match(/^#session\/([a-f0-9]{24})$/);
+  if (linkedSession) {
+    await refresh();
+    const row = db.assignments.find(
+      (r) => r.id === linkedSession[1] && r.session_id,
+    );
+    if (row) return openTask(row.id);
+    await home();
+    return notify("当前身份无法查看这场练习。");
+  }
+  const linkedResult = location.hash.match(/^#result\/([a-f0-9]{24})$/);
+  if (linkedResult) {
+    await refresh();
+    const row = db.assignments.find((r) => r.id === linkedResult[1]);
+    if (row && (row.report_id || row.status === "REVIEW_PENDING"))
+      return openTask(row.id);
+    await home();
+    return notify("当前身份没有这份成绩，请核对学员或主管身份。");
+  }
   if (location.hash === "#continue") {
     await refresh();
     const running = db.assignments.filter(

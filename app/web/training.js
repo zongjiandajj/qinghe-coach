@@ -15,6 +15,7 @@ const fallbackTitles = {
 const sceneTitle = (ref) => fallbackTitles[ref.split("@")[0]] || ref;
 const modeName = (m) =>
   ({
+    shift: "多会话接待",
     cohort: "班级必修",
     final_exam: "结训考核",
     self: "自主练习",
@@ -39,6 +40,7 @@ function nav(pane) {
         ["home", "我的任务"],
         ["cohorts", "我的培训"],
         ["library", "自主练习"],
+        ["floor", "多会话接待"],
         ["growth", "能力成长"],
         ["notebook", "错题本"],
         ["insights", "我的表现"],
@@ -123,6 +125,7 @@ function eventLabel(event, turn) {
   return eventNames[event.kind] || event.kind;
 }
 const eventNames = {
+  price_conflict: "报价与在售规格不符",
   insult: "疑似言语攻击",
   repair: "为表达道歉",
   recognition_failed: "系统识别失败，需人工核对",

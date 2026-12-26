@@ -309,7 +309,16 @@ class Run:
                 "规则": state.card["public"]["policy"],
                 "开场": state.opening or state.card["public"]["opening"],
                 "记录": [
-                    {"轮次": x.turn, "客服": x.text, "买家": x.reply}
+                    {
+                        "轮次": x.turn,
+                        "客服": x.text,
+                        "买家": x.reply,
+                        "本轮回复前新增操作": [
+                            [o["label"], o["detail"][:160]]
+                            for o in state.operations
+                            if o["turn"] == x.turn - 1
+                        ],
+                    }
                     for x in state.history
                 ],
             },

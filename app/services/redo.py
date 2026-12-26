@@ -76,7 +76,10 @@ def legacy(state, turns, turn):
         ).get(s.card["card_ref"])
         if field and field not in s.disclosed:
             s.disclosed.append(field)
-    if any(x["turn"] == s.rev for x in s.pauses + s.operations):
+    if any(
+        x["turn"] == s.rev and x.get("kind") not in {"receive", "feedback"}
+        for x in s.pauses + s.operations
+    ):
         s.no_progress_count = 0
     return s
 

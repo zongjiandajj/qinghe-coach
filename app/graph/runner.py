@@ -9,7 +9,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.adapters import scripted
 from app.domain.t01 import open_session
-from app.domain import customer, language
+from app.domain import customer, language, market
 from app.domain.t02 import Plan, Session, advance, customer_input, decide, record_events
 
 
@@ -91,6 +91,17 @@ def extract(frame: Frame):
             ] + ["ask_exchange"]
             if run and run.usage and run.usage[-1]["role"] == "extract":
                 run.usage[-1]["supplement"] = "ask_exchange"
+        checked = market.check_explanation(frame["state"], frame["text"], kinds)
+        if (
+            checked != kinds
+            and run
+            and run.usage
+            and run.usage[-1]["role"] == "extract"
+        ):
+            run.usage[-1]["supplement"] = "shop_price"
+        from app.domain import integrity
+
+        kinds = integrity.check(frame["state"], frame["text"], checked)
         if language.direct_attack(frame["text"]):
             kinds = [k for k in kinds if k != "uncovered"] + ["insult"]
         elif language.needs_repair(frame["state"]) and language.apologized(

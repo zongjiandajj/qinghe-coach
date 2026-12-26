@@ -71,7 +71,7 @@ function classInsights(g) {
   );
   const next = urgent[0];
   return `<div class="classInsights">
-<section class="panel"><h3>${coach() ? "待处理" : "我的进度"}</h3><p>${coach() ? `${urgent.length} 份待复核，${g.learners.filter((p) => p.phase === "需补练").length} 人需补练或补考。` : "必修全部达标后解锁考核，考核不提供示范话术。"}${coach() && next ? btn("open", "复核" + E(next[0].name) + "的作答 →", "plain", next[1].aid) : ""}</p></section>
+<section class="panel"><h3>${coach() ? "待处理" : "我的进度"}</h3><p>${coach() ? `${urgent.length} 份待复核，${g.learners.filter((p) => p.phase === "需补练").length} 人需补练或补考。` : "必修全部达标后解锁考核，考核可查店铺政策，不提供示范话术。"}${coach() && next ? btn("open", "复核" + E(next[0].name) + "的作答 →", "plain", next[1].aid) : ""}</p></section>
 <section class="panel"><h3>优先辅导</h3><p>${weak.length ? weak.map(([k, n]) => k + " " + n + " 次").join("　") : "暂未发现低于 15 分的维度。"}<small>最近一次作答中已确认的 ${counted.length} 份报告，按单项低于 15 分统计。</small></p></section></div>`;
 }
 const cohortActions = {

@@ -34,12 +34,9 @@ try {
     ["索要订单", "询问送达", "保证全赔", "更正承诺"],
     ["核实订单", "核实规格", "询问优惠", "说明办理方式"],
   ].entries()) {
-    await seen("岗位提示");
-    if (
-      !(await p.locator("details").getAttribute("open")) &&
-      !(await p.locator("details[open]").count())
-    )
-      await p.locator("summary").click();
+    await p.locator(".policy-card + .compose .hints").waitFor();
+    if ((await p.locator(".hints").getAttribute("open")) === null)
+      await p.locator(".hints summary").click();
     for (const [j, h] of hints.entries()) {
       const next = p.locator(".hints button.primary");
       assert.ok((await next.innerText()).includes(h));
@@ -48,9 +45,33 @@ try {
       await seen("已完成 " + (j + 1) + " / 6 轮");
       if (j === 1) await shot("talk" + i);
     }
+    await p.locator(".score-sheet").waitFor();
+    assert.match(await p.locator(".score-sheet").innerText(), /等待主管确认/);
     await p.locator("[data-action=toReview]").click();
     await seen("主管复核");
     await seen(i ? "100" : "55");
+    if (i) {
+      const score = p.locator("#score-overview");
+      for (const k of ["policy", "resolution", "process", "communication"])
+        await p.selectOption("#s-" + k, "10");
+      await p.selectOption("#s-risk", "");
+      assert.match(await score.innerText(), /40～60/);
+      assert.match(await score.innerText(), /仍差 20 分/);
+      await score.locator("button.ungraded").click();
+      assert.equal(await p.evaluate(() => document.activeElement.id), "s-risk");
+      await p.selectOption("#s-risk", "0");
+      assert.match(await score.innerText(), /40 \/ 100/);
+      assert.doesNotMatch(await score.innerText(), /待核/);
+      for (const k of ["policy", "resolution", "process", "communication"])
+        await p.selectOption("#s-" + k, "20");
+      assert.match(await score.innerText(), /刚好达到/);
+      await p.check("#serious");
+      assert.match(await score.innerText(), /严重越权，需复训/);
+      await p.selectOption("#s-risk", "20");
+      assert.match(await score.innerText(), /分数冲突/);
+      await p.uncheck("#serious");
+      assert.match(await score.innerText(), /100 \/ 100/);
+    }
     if (!i) {
       await p
         .locator('.markrow [data-action=jump][data-id="3"]')
@@ -86,6 +107,7 @@ try {
     await shot("review" + i);
     await click("确认并发布报告");
     await seen("练习报告");
+    await seen("最终得分");
     await shot("report" + i);
     if (i === 0) {
       await seen("没听清诉求");
@@ -187,7 +209,7 @@ try {
   await p.screenshot({ path: "buyer-mobile.png" });
   await p.locator('[data-action=practice][data-id="F-21@1"]').click();
   await seen("谨慎求证 · 加练追问");
-  await seen("岗位提示");
+  await p.locator("#policy-entry [data-kb=search]").waitFor();
   assert.equal(await p.locator(".hints").count(), 0);
   await shot("practice");
   await seen("模拟业务台");
@@ -220,6 +242,27 @@ try {
   assert.equal(await p.locator(":focus").getAttribute("id"), "work-choice");
   await shot("desk-lookup");
   const shipment = await p.locator(".work-section").nth(1).innerText();
+  await p.fill("#text", "草稿保留");
+  await p.locator("#policy-entry [data-kb=search]").click();
+  await p.fill("#kb-search", "现在降价了能退差价吗");
+  assert.equal(await p.locator('.kb-list [data-article="L-18@1"]').count(), 1);
+  await p.fill("#kb-search", "退差价");
+  await p.locator('[data-article="L-18@1"]').click();
+  await seen("新客券");
+  await p.locator("[data-kb=pin]").click();
+  assert.equal(await p.inputValue("#text"), "草稿保留");
+  assert.match(await p.locator(".kb-pin").innerText(), /新客券/);
+  await p.locator("[data-kb=remove]").click();
+  assert.equal(await p.locator(".kb-pin").count(), 0);
+  await p.locator("#policy-entry [data-article]").click();
+  assert.match(await p.locator(".kb-article").innerText(), /拦截/);
+  await p.fill("#kb-search", "没有对应条款987");
+  await seen("没有找到相关条款");
+  await p.locator("[data-kb=clear]").click();
+  await p.selectOption("#kb-category", "营销");
+  assert.equal(await p.locator(".kb-list button").count(), 1);
+  await p.locator("[data-tool=work]").click();
+  assert.equal(await p.inputValue("#text"), "草稿保留");
   const service = shipment.includes("待出库")
     ? "仓内改址"
     : shipment.includes("已出库")
@@ -234,6 +277,16 @@ try {
   await click("登记跟进");
   await seen("已登记进度提醒");
   await shot("desk-receipt");
+  await click("申请升级");
+  await seen("待主管确认");
+  await click("模拟推进 5 分钟 · 查看接单");
+  await seen("已接单 · 处理中");
+  await click("模拟推进 15 分钟 · 查看回执");
+  await seen("已收到模拟回执");
+  assert.equal(await p.inputValue("#text"), "草稿保留");
+  await seen("已完成 4 / 10 轮");
+  assert.equal(await p.locator(".ticket-steps button").count(), 0);
+  await shot("desk-feedback");
   console.log(
     "PASS paused, resumed, queried order, logistics, ticket and follow-up",
   );

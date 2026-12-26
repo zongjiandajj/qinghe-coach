@@ -30,7 +30,7 @@ sequenceDiagram
     A-->>U: 展示回复和新轮次
 ```
 
-1. [接口入口](../app/main.py#L641) 根据登录身份、作用域和任务关系验证访问权限。相同幂等键、相同请求返回已记录的结果。复用同一个键却修改正文会被拒绝。新请求再核对 `expected_rev`，同一场已有处理中回复时不能再提交一轮。
+1. [接口入口](../app/main.py#L746) 根据登录身份、作用域和任务关系验证访问权限。相同幂等键、相同请求返回已记录的结果。复用同一个键却修改正文会被拒绝。新请求再核对 `expected_rev`，同一场已有处理中回复时不能再提交一轮。
 2. [Worker](../app/worker.py#L13) 用 `FOR UPDATE SKIP LOCKED` 领取任务。读取输入后退出数据库连接上下文，再执行模型调用。租约过期允许重新领取，因此外部推理可能重复执行。回写时再检查令牌、过期时间、待处理操作和版本，防止旧结果覆盖新状态。
 3. [单轮图](../app/graph/runner.py#L156) 按校验、提取、记事件、判断动作、准备输入、回复和提交推进。结束分支可以跳过买家生成。轨迹来自编译图的实际更新。
 4. [披露逻辑](../app/domain/t02.py#L299) 核对动作与允许字段。这个例子得到 `GIVE_ORDER`，新增披露字段仅为 `order_ref`。完成后版本从 0 变为 1。其它隐藏事实仍只在服务端。固定入门题可运行 `python -m scripts.replay_case --card L-12 --until 1`。动态练习会变换订单和诉求。
@@ -65,7 +65,7 @@ flowchart LR
 | 建班 | `POST /cohorts` | `name`、`learners`、`newcomers`、`practice`、`exam` |
 | 查看进度 | `GET /cohorts` | 本人或主管范围的班级及作答历史 |
 | 派考或补练 | `POST /cohorts/{gid}/attempt` | `learner`、`slot`、`previous`，首次开考传空字符串 |
-| 开始 | `POST /assignments/{id}/session` | 考核强制挑战难度，隐藏指导与示范 |
+| 开始 | `POST /assignments/{id}/session` | 考核强制挑战难度，开放题卡的公开店铺政策，隐藏指导与示范 |
 | 回复 | `POST /sessions/{id}/turns` | `text`、`expected_rev` |
 | 签认 | `POST /reviews/{id}/publish` | `expected_review_rev`、`edits`、`serious`、`reason` |
 
@@ -76,3 +76,18 @@ flowchart LR
 ## 规模与边界
 
 每班最多 30 人、1 至 6 个必修场景和 1 个独立考核，只接受当前可用的内置题。班级采用对话模式。业务台实操可从自主练习体验。停用题目后不再允许新派发，暂未实现跨版本替换班级题目。当前按班级读全量进度，无大规模班级分页和压力测试。上线前还需要真实身份认证、授权审计、数据治理、任务监控与独立人工标注集。
+
+## 多会话与质检
+
+见 [v1.0 接待流程](v1.md)。两位买家共享一个训练批次，各自使用独立会话、版本号、后台任务和评分。
+
+## 客服如何查单和查政策
+
+1. 学员先核实买家提供的编号。业务台校验本场订单、设备或工单编号，成功后才生成[查询结果](../app/domain/records.py)。新老会话均使用本场题卡的快照。模拟商品、库存和保修资料按内置场景配置，新生成的价保场次保存[商品报价快照](../app/domain/market.py)。旧场次仅从原始题卡模板还原价格，再应用同一套模拟规则。商家价格与买家报价分开展示。
+2. [业务台](../app/domain/desk.py)分开展示商家记录、买家已经透露的信息和办理回执。查看信息不替代办理。提交后可跟进、升级，再按模拟时间推进至接单与[处理回执](../app/domain/dispatch.py)。两个节点使用原有会话鉴权、版本与幂等检查。模拟回执不产生实际退款、通知或外部审批。
+3. [店铺知识库](../app/web/knowledge.js)从当前身份可读的已发布政策建立本地搜索列表。当前会话优先使用开场时的公开版本。支持分类、关键词、别名、对话关键词及按会话固定。支持查阅的范围取决于模拟店铺已发布的条款，未接入外部平台或向量检索。查阅不写入练习事件或评分。
+4. [回归测试](../tests/graph/test_desk_records.py)覆盖 12 个场景、48 组基础案情的查询边界、工单状态和回放，以及老订单大小号比价的兼容性。
+
+商品规格独立配置价格和库存，参考 [Shopify 多属性管理](https://help.shopify.com/zh-CN/manual/products/variants/add-variants)。工单阶段参考 [Zendesk 工单生命周期](https://support.zendesk.com/hc/zh-cn/articles/8263915942938)。模拟商品库中，收纳箱原规格的大号售价保持原单实付价，小号为展示的促销价。接单与回复分别设为提交后 5、20 分钟。这些数值是本项目自定的训练数据。
+
+交互参考 [阿里云客服工作台](https://help.aliyun.com/zh/document_detail/421018.html) 的沟通辅助与知识检索，以及 [Zendesk 会话侧栏检索](https://support.zendesk.com/hc/en-us/articles/4408826700570-Searching-for-help-center-content-relevant-to-tickets-from-Agent-Workspace) 和 [固定知识条目](https://support.zendesk.com/hc/en-us/articles/5780128753946-Linking-quoting-and-pinning-help-center-content-to-tickets-you-re-working-on)。模拟政策只适用于本项目。

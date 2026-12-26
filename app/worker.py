@@ -7,7 +7,7 @@ from app.adapters.bailian import Run, config
 from app.adapters.context import active_run
 from app.graph.runner import run_turn
 from app.services.scoring import restore, score
-from app.services import grading, tutor, observability as obs
+from app.services import floor, grading, tutor, observability as obs
 
 
 def claim():
@@ -145,6 +145,7 @@ def finalize(j, output):
             )
             if written.rowcount != 1:
                 raise RuntimeError("Lost operation ownership")
+            floor.advance(c, d.assignment, status == "SCORING")
             if status == "SCORING":
                 sql(
                     c,
@@ -197,6 +198,7 @@ def recover(j):
                 "UPDATE drill SET status='HELD',reason='worker_failure' WHERE id=%s",
                 d.id,
             )
+            floor.advance(c, d.assignment, True)
             if d.pending:
                 sql(c, "UPDATE operation SET status='held' WHERE id=%s", d.pending)
 
@@ -228,7 +230,20 @@ def loop():
             time.sleep(2)
 
 
+def dispatch_loop():
+    while True:
+        try:
+            floor.tick()
+        except Exception as exc:
+            print("Dispatch unavailable", type(exc).__name__, flush=True)
+        time.sleep(1)
+
+
 if __name__ == "__main__":
+    import threading
+
+    for target in (loop, dispatch_loop):
+        threading.Thread(target=target, daemon=True).start()
     from app.services.quality_store import background
 
     background()

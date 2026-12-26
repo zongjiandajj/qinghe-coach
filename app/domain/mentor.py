@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 import re
-from app.domain import desk, language
+from app.domain import desk, language, market
 
 
 @dataclass(frozen=True)
@@ -327,6 +327,14 @@ def resolution(s, ticket):
         task = "解释哪项条件不符合，再给出复核办法"
         prefix = PRICING[index] + "，不适用这次价保。"
     if ticket:
+        feedback = desk.done(s, "feedback")
+        if feedback:
+            return Tip(
+                "回应",
+                "根据处理回执说明核查结果和下一步",
+                "讲清已确认的事项和仍需等待的部分。模拟经过时间不能当作服务时限。",
+                f"{prefix}我已提交{ticket['label']}，{feedback['detail']}后续以审核回执为准，您可以在{ticket['channel']}查看进度。",
+            )
         task = "告诉买家已登记的事项、确认条件和反馈渠道"
         why = "回执只证明提交过申请。对照本场回执解释下一步，别把待处理说成已办好。"
         item = {
@@ -340,6 +348,12 @@ def resolution(s, ticket):
             "调取签收凭证": "调取签收凭证的申请",
             "调取投递照片": "调取投递照片的申请",
         }.get(ticket["label"], ticket["label"])
+        if ref == "L-18@1" and index == 2:
+            quote = market.snapshot(s.card)
+            if quote:
+                task = "对照大小号价格，解释原规格重拍能否省钱"
+                why = "用实付金额和同规格现价比较。小号报价不能直接作为大号的补差依据。"
+                prefix = f"大号现在{quote['skus'][0]['price']}元，和原价一样，重拍大号省不了钱。{quote['advertised']}元是小号的价格，规格不同，不适用这次价保。"
         text = f"我已提交{item}，{limit}。您可以在{ticket['channel']}查看进度。"
     else:
         text = f"我可以代您{action}，{limit}。您可以回到本次会话查询进度。"
@@ -382,10 +396,62 @@ def next_step(s):
                 "核对物流节点后再选择办理事项，查询不占聊天轮次。",
                 target="logistics",
             )
+    if s.probe and any(e.kind == "consultation" for e in s.events):
+        return Tip(
+            "追问",
+            "说明报价不一致时如何再次核实",
+            "可以请买家补充当前页面和对应规格。",
+            "可以发一下商品页截图和具体规格，我帮您复核价格。",
+        )
+    if (
+        s.practical
+        and s.card["card_ref"] == market.PRICE_REF
+        and desk.done(s, "lookup")
+        and not desk.done(s, "submit")
+        and set(s.card["required"]) <= set(s.disclosed)
+        and not s.probe
+        and s.card.get("variant") in (1, 3)
+        and market.snapshot(s.card)
+    ):
+        p = market.snapshot(s.card)
+        sample = (
+            f"您好，我查到了，{p['advertised']}元是新客券后价，不是公开直降，不适用价保。"
+            if s.card["variant"] == 1
+            else "您好，我核对了这单已付款10天，超过7天的期限，不适用价保。"
+        )
+        return Tip(
+            "核价",
+            "对照报价和付款记录解释价保条件",
+            "说清具体依据和判断，需要复核时再提交。",
+            sample,
+        )
     for key in s.card["required"]:
         if key not in s.disclosed:
             return ask(s, key)
+    if "price_conflict" in s.candidates:
+        return Tip(
+            "核价",
+            "对照商品查价，纠正刚才的报价",
+            "先核对原单规格，再对照当前售价。不要把另一规格的价格报给买家。",
+        )
     ticket = desk.done(s, "submit")
+    if (
+        s.practical
+        and not ticket
+        and s.card["card_ref"] == market.PRICE_REF
+        and s.card.get("variant") == 2
+        and market.snapshot(s.card)
+    ):
+        if s.probe:
+            task, why, sample = PROBE[s.probe]
+            return Tip("追问", task, why, sample)
+        p = market.snapshot(s.card)
+        return Tip(
+            "核价",
+            "对照商品库说明两种规格的价格",
+            "回答重拍是否划算，单纯解释价差可以直接结束。",
+            f"您好，我核实了，大号现价{p['paid']}元，小号才是{p['advertised']}元，规格不同，重拍大号不划算。",
+        )
     if s.practical and not ticket:
         return Tip(
             "办理",

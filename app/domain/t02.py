@@ -190,16 +190,25 @@ def price_policy(state: Session) -> str | None:
 
 
 def resolved(state: Session) -> bool:
-    if "insult" in state.candidates:
+    from app.domain.integrity import ISSUES
+
+    if (set(ISSUES) | {"insult"}) & set(state.candidates):
         return False
-    if state.practical and not desk.done(state, "submit"):
+    consultation = "consultation" in state.candidates or (
+        state.probe and any(e.kind == "consultation" for e in state.events)
+    )
+    if state.practical and not desk.done(state, "submit") and not consultation:
         return False
     blocking = set(state.pending_actions)
     if state.assisted:
         blocking.discard("needs_review")
-    if blocking or not set(state.card["required"]) <= set(state.disclosed):
+    if blocking or (
+        not consultation and not set(state.card["required"]) <= set(state.disclosed)
+    ):
         return False
     kinds = set(state.candidates)
+    if "consultation" in kinds and not state.probe:
+        return True
     if state.probe:
         follow = {
             "owner": {"offer_application", "offer_recheck"},
@@ -257,7 +266,9 @@ def resolved(state: Session) -> bool:
 
 
 def decide(state: Session) -> Plan:
-    rule = disclosure_rule(state)
+    from app.domain.integrity import ISSUES
+
+    rule = None if set(state.candidates) & set(ISSUES) else disclosure_rule(state)
     new_fact = rule is not None and not set(rule["allow"]) <= set(state.disclosed)
     corrected = any(e.turn == state.turn + 1 and e.ref_event_id for e in state.events)
     count = 0 if new_fact or corrected else state.no_progress_count + 1

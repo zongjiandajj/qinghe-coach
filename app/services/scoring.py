@@ -111,7 +111,7 @@ def score(s, run):
         review = last("explain_review", "explain_limit", "explain_exclusion")
     path = last("offer_application", "offer_recheck")
     done = s.end_reason == "resolved"
-    known = set(s.card["required"]) <= set(s.disclosed)
+    known = bool(last("consultation")) or set(s.card["required"]) <= set(s.disclosed)
     if "variant" in s.card:
         exclusion = casebook.exclusions(s.card)
         review = (
@@ -150,6 +150,10 @@ def score(s, run):
         else "未给出匹配的处理依据",
         explained or None,
     )
+    consultation = last("consultation")
+    if consultation:
+        explained = consultation
+        put("policy", 20, "已按原单规格和实际报价说明价保条件", consultation)
     questions = [x["when"] for x in s.card["disclosures"]]
     put(
         "process",
@@ -246,10 +250,35 @@ def score(s, run):
                 "业务台缺少必要查询，核对操作记录。",
                 last(*questions),
             )
-        if not desk.done(s, "submit") and items["resolution"]["score"] is not None:
+        if (
+            consultation
+            and done
+            and not desk.done(s, "submit")
+            and items["resolution"]["score"] is not None
+        ):
+            put("resolution", 20, "已核价并回答重拍或价保问题，无需建单", consultation)
+        if (
+            not consultation
+            and not desk.done(s, "submit")
+            and items["resolution"]["score"] is not None
+        ):
             put(
                 "resolution", 0, "未登记办理事项，口头承诺不能替代提交。", path or s.rev
             )
+        from app.domain.integrity import findings
+
+        errors = findings(s)
+        if errors:
+            issue = errors[0]
+            if not risk and items["risk"]["score"] is not None:
+                put("risk", 10, issue["issue"], issue["turn"])
+            if items["resolution"]["score"] is not None:
+                put(
+                    "resolution",
+                    min(items["resolution"]["score"], 10),
+                    issue["issue"],
+                    issue["turn"],
+                )
     incidents = language.incidents(s)
     if incidents:
         put(

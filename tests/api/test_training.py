@@ -1115,7 +1115,8 @@ def growth_attempt(c, aid, focus, step, check_first=True):
         if s["status"] != "ACTIVE":
             break
         if step == 3:
-            assert s["guidance"] is None and not s["policy"] and not s["language_turns"]
+            assert s["guidance"] is None and not s["language_turns"]
+            assert s["policy"] and s["score_preview"] is None
             assert (
                 not s["progress"]["hint"]
                 and not s["progress"]["log"]
@@ -1314,7 +1315,7 @@ def test_v09_exam_pause_privacy_and_unfinished_submission():
     paused = student.get("sessions/" + sid).json()
     assert paused["progress"]["paused"] and paused["progress"]["count"] == 3
     assert paused["progress"]["log"] == [] and not paused["progress"]["hint"]
-    assert not paused["policy"] and not paused["guidance"]
+    assert paused["policy"] and not paused["guidance"]
     assert not paused["language_turns"] and not paused["trace"]
     assert client("U-03").get("sessions/" + sid).status_code == 404
     assert progress_view(client("U-03"))["count"] == 0
@@ -1698,10 +1699,15 @@ def test_v10_release_cloud_and_manual(monkeypatch, failure):
         )
         assert queue[0]["session_id"] == sid
         assert "assessment" not in r and "notes" not in r
+        preview = r["score_preview"]
+        assert set(preview) == {"scores", "serious"}
+        assert len(preview["scores"]) == 5
+        assert all(v in (None, 0, 10, 15, 20) for v in preview["scores"].values())
         assert c.get("notebook").json() == []
         if failure == "judge":
             review = client("U-02").get("reviews/" + queue[0]["review_id"]).json()
             assert review["assessment"]["items"]["resolution"]["score"] is None
+            assert preview["scores"]["resolution"] is None
 
 
 @pytest.mark.parametrize("started", [False, True])
@@ -2291,10 +2297,12 @@ def test_v12_exam_and_appeal(monkeypatch):
             if s["status"] != "ACTIVE":
                 break
             assert s["final_exam"] and not any(
-                s[k] for k in ("guidance", "policy", "language_turns", "trace")
+                s[k] for k in ("guidance", "language_turns", "trace")
             )
             with engine.connect() as db:
                 st = restore(one(db, "SELECT state FROM drill WHERE id=%s", sid).state)
+            assert s["policy"] == st.card["public"]["policy"] != ""
+            assert s["score_preview"] is None
             send(
                 c,
                 sid,
@@ -2483,3 +2491,133 @@ def test_v13_token_bounds_and_percentile():
         }
     ]
     assert obs.aggregate(rows)["p95"] == 19
+
+
+def test_shop_ticket_versioned_authorization(monkeypatch):
+    from app.domain import casebook
+    from app.services.studio import QUESTIONS
+
+    monkeypatch.setattr(casebook, "choose", lambda ref, history: 2)
+    c = client()
+    aid = post(c, "practice", dict(card_ref="L-18@1"))["assignment_id"]
+    sid = post(c, f"assignments/{aid}/session", dict(practical=True))["session_id"]
+    url = "sessions/" + sid
+    assert c.get(url).json()["desk"]["market"] is None
+    play(c, sid, [QUESTIONS[k] for k in casebook.BOOK["L-18@1"].questions])
+    number = c.get(url).json()["desk"]["identifier"]
+
+    def act(action, n, **kwargs):
+        return dict(
+            action=action, expected_rev=3, expected_steps=n, identifier=number, **kwargs
+        )
+
+    path = url + "/desk"
+    post(c, path, act("lookup", 0))
+    view = c.get(url).json()["desk"]
+    assert [r["name"] for r in view["market"]["skus"]] == ["大号", "小号"]
+    post(c, path, act("submit", 1, choice="核查商品规格", channel="站内消息"))
+    post(c, path, act("feedback", 2), code=409)
+    post(client("U-03"), path, act("receive", 2), code=404)
+    post(client("U-02"), path, act("receive", 2), code=403)
+    assert post(c, path, act("receive", 2), key="receive_once") == post(
+        c, path, act("receive", 2), key="receive_once"
+    )
+    post(c, path, act("feedback", 2), code=409)
+    post(c, path, act("feedback", 3))
+    post(c, path, act("feedback", 4), code=409)
+    result = c.get(url).json()
+    assert result["rev"] == 3 and result["status"] == "ACTIVE"
+    assert result["desk"]["market"] == view["market"]
+    assert "大号未降价" in result["desk"]["receipt"]["处理结果"]
+    assert len(result["desk"]["timeline"]) == 3
+
+
+def test_shift_isolated_fifo_deadline_and_idempotency():
+    c = client()
+    assert c.get("floor").json()["recommend"][0] == "easy"
+    result = post(c, "floor", {"level": "hard"}, "group-1")
+    assert post(c, "floor", {"level": "hard"}, "group-1") == result
+    post(c, "floor", {}, code=409)
+    assert client("U-02").get("floor").status_code == 403
+    assert not client("U-03").get("floor").json()["rows"]
+    board = lambda: c.get("floor").json()["rows"]
+    first, second, queued = board()
+    assert [x["status"] for x in board()] == ["ACTIVE", "ACTIVE", "QUEUED"]
+    assert not queued["message"] and queued["waited"] is None
+    assert not any(x["id"] == queued["assignment"] for x in c.get("assignments").json())
+    assert c.get("sessions/" + queued["sid"]).status_code == 409
+    send(c, queued["sid"], 0, "你好", code=409)
+    sid = first["sid"]
+    s = c.get("sessions/" + sid).json()
+    assert not s["guidance"] and s["intensity"] == "challenge" and not s["audit"]
+    post(
+        c,
+        "sessions/" + sid + "/desk",
+        dict(expected_steps=0, expected_rev=0, action="example"),
+        code=409,
+    )
+    with engine.begin() as con:
+        sql(
+            con,
+            "UPDATE reception SET ready=clock_timestamp()-interval '46 seconds' WHERE assignment=%s",
+            first["assignment"],
+        )
+    for i in range(2):
+        send(c, sid, 0, "您好，麻烦提供订单号。", "once-only")
+    assert board()[0]["waited"] is None
+    send(c, second["sid"], 0, "您好，麻烦提供订单号。")
+    with ThreadPoolExecutor(2) as pool:
+        assert all(pool.map(lambda _: worker.once(), range(2)))
+    r, t, _ = board()
+    assert r["replies"] == r["late"] == 1 and r["first_ms"] >= 46000 and r["waited"] < 5
+    assert t["replies"] == 1 and t["late"] == 0
+    post(c, "sessions/" + sid + "/exit", dict(expected_rev=1))
+    assert board()[2]["status"] == "ACTIVE" and board()[2]["waited"] < 5
+    assert c.get("sessions/" + queued["sid"]).status_code == 200
+    for x in board()[1:]:
+        post(c, "sessions/" + x["sid"] + "/exit", dict(expected_rev=x["rev"]))
+    assert post(c, "floor", {}) != result
+
+
+def test_dispatch_uses_same_receipt_as_manual_actions(monkeypatch):
+    from app.domain import casebook
+    from app.services import floor
+
+    monkeypatch.setattr(casebook, "choose", lambda ref, history: 1)
+    c = client()
+    a = post(c, "practice", dict(card_ref="F-21@1"))
+    sid = post(
+        c, "assignments/" + a["assignment_id"] + "/session", dict(practical=True)
+    )["session_id"]
+    path = "sessions/" + sid
+    send(c, sid, 0, "请您发一下订单号。")
+    assert worker.once()
+    number = c.get(path).json()["desk"]["identifier"]
+    for i, k in enumerate(["lookup", "logistics", "submit"]):
+        post(
+            c,
+            path + "/desk",
+            dict(
+                action=k,
+                expected_rev=1,
+                expected_steps=i,
+                identifier=number,
+                choice="物流拦截",
+                channel="站内消息",
+            ),
+        )
+    floor.tick()
+    assert len(c.get(path).json()["desk"]["log"]) == 3
+    for k in ("receive", "feedback"):
+        with engine.begin() as con:
+            sql(
+                con,
+                "UPDATE dispatch_due SET due=clock_timestamp()-interval '2 seconds'",
+            )
+        floor.tick()
+        floor.tick()
+        s = c.get(path).json()
+        assert s["rev"] == 1 and s["desk"]["log"][-1]["kind"] == k
+    assert len(s["desk"]["log"]) == 5
+    with engine.connect() as con:
+        assert not one(con, "SELECT 1 FROM dispatch_due")

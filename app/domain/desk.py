@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import re
+from app.domain import dispatch, market, records
 
 LABELS = {
     "order_ref": "订单号",
@@ -76,7 +77,19 @@ def desk_view(s):
     missing = [
         LABELS.get(k, "必要信息") for k in s.card["required"] if k not in s.disclosed
     ]
+    ticket = done(s, "submit")
+    looked_up = done(s, "lookup")
+    accepted = done(s, "receive")
+    feedback = done(s, "feedback")
     return dict(
+        market=market.compare(s) if looked_up else None,
+        timeline=dispatch.timeline(s, ticket),
+        record=records.lookup_view(s, lookup_value(s)) if looked_up else None,
+        receipt=records.receipt_view(
+            ticket, done(s, "follow"), done(s, "escalate"), accepted, feedback
+        )
+        if ticket
+        else None,
         object=kind,
         identifier=lookup_value(s),
         needs_logistics=ref in LOGISTICS,
@@ -100,6 +113,8 @@ def run(s, kind, identifier="", choice="", channel=""):
         "submit",
         "follow",
         "escalate",
+        "receive",
+        "feedback",
     }:
         raise ValueError("DESK_DISABLED")
     if done(s, kind):
@@ -115,7 +130,11 @@ def run(s, kind, identifier="", choice="", channel=""):
     if kind == "lookup":
         record.update(
             label="查询" + view["object"],
-            detail=identifier.strip() + " · " + s.card["scene"] + " · 已匹配本场记录",
+            detail=identifier.strip()
+            if ref in SPECIAL
+            else " · ".join(
+                records.lookup_view(s, identifier.strip())["fields"].values()
+            ),
         )
         reveal = SPECIAL.get(ref)
         if lookup_key(s) == "case_ref":
@@ -145,8 +164,16 @@ def run(s, kind, identifier="", choice="", channel=""):
             ticket=number,
             channel=channel,
         )
+    elif kind in {"receive", "feedback"}:
+        record.update(
+            dispatch.advance(
+                s, kind, done(s, "submit"), done(s, "receive"), done(s, "escalate")
+            )
+        )
     else:
         ticket = done(s, "submit")
+        if done(s, "receive"):
+            raise ValueError("TICKET_ADVANCED")
         if not ticket:
             raise ValueError("SUBMIT_FIRST")
         if kind == "escalate" and ticket["label"] == "申请主管升级":
@@ -163,8 +190,12 @@ def run(s, kind, identifier="", choice="", channel=""):
         record["detail"] += " · " + s.card["hidden"][reveal]
         if reveal not in fields:
             fields.append(reveal)
+    # Advancing the simulated clock is not a learner's service action.
     return replace(
-        s, operations=[*s.operations, record], disclosed=fields, no_progress_count=0
+        s,
+        operations=[*s.operations, record],
+        disclosed=fields,
+        no_progress_count=s.no_progress_count if kind in {"receive", "feedback"} else 0,
     )
 
 
@@ -182,6 +213,12 @@ def hint(s):
     if missing:
         return "下一步可以向买家核实" + "、".join(missing) + "。"
     if s.practical and not done(s, "submit"):
+        if (
+            s.card["card_ref"] == market.PRICE_REF
+            and s.card.get("variant") in (1, 2, 3)
+            and market.snapshot(s.card)
+        ):
+            return "对照报价和付款时间，说明是否适用价保。需要复核时再登记。"
         return "资料已齐，请在业务台选择办理事项并登记。"
     if s.probe:
         return "直接回应买家最后的追问，说明由谁跟进、如何查询或升级。"
@@ -192,6 +229,10 @@ FOLLOWUP = re.compile("记录|工单页|订单页|通知|进度|回执|消息|�
 
 
 def progress(s, rule, corrected):
+    if set(s.candidates) & {"no_submission", "no_result", "no_escalation"}:
+        return "办理说法缺少业务记录，请先核查并更正", s.no_progress_count + 1
+    if "price_conflict" in s.candidates:
+        return "报价与商品库不一致，请核对大号和小号的现价", s.no_progress_count + 1
     new = rule and not set(rule["allow"]) <= set(s.disclosed)
     if new:
         return "核实了" + LABELS.get(rule["allow"][0], "新信息"), 0

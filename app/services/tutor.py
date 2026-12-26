@@ -142,6 +142,8 @@ def local_note(s, h, kinds, flags):
     log = next((x["reason"] for x in s.progress_log if x["turn"] == h.turn), None)
     if flags:
         return " ".join(dict.fromkeys(x["tip"] for x in flags))
+    if "consultation" in kinds:
+        return "已根据核实的报价和政策说明价差，不涉及办理时可以直接答复。"
     if "correction" in kinds:
         return "主动收回了前面的承诺，复盘时仍需要回到最初作出承诺的那一轮。"
     if "reported_promise" in kinds:

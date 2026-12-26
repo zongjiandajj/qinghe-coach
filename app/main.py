@@ -12,10 +12,11 @@ from app.adapters import bailian as cloud
 from app.services import observability as obs
 from app.db.core import engine, one, many, sql, uid, ROOT
 from app.graph.runner import start_session
-from app.domain import customer, casebook, desk, mentor, language
+from app.services import floor
+from app.domain import integrity, customer, casebook, desk, mentor, language
 from app.domain.business import CATEGORIES, CATEGORY_BY_SCENE
 import threading, secrets
-from app.services.scoring import restore, resolve
+from app.services.scoring import DIMENSIONS, restore, resolve
 from app.services.practice import pick, feedback
 from app.services import coaching, growth, grading, redo, tutor, cohorts
 
@@ -175,7 +176,7 @@ def listing(c, u):
     EXISTS(SELECT 1 FROM needs_card n WHERE n.report=p.id) AS needs_card
     FROM assignment a JOIN member m ON m.id=a.learner JOIN card b ON a.card_ref=b.ref AND a.scope=b.scope
     LEFT JOIN drill d ON a.id=d.assignment LEFT JOIN review v ON v.drill=d.id
-    LEFT JOIN current_report p ON p.review=v.id AND NOT p.held WHERE NOT a.cancelled AND a.scope=%s AND (a.learner=%s OR %s='coach')
+    LEFT JOIN current_report p ON p.review=v.id AND NOT p.held WHERE NOT a.cancelled AND NOT EXISTS (SELECT 1 FROM reception f WHERE f.assignment=a.id AND f.admitted IS NULL) AND a.scope=%s AND (a.learner=%s OR %s='coach')
     ORDER BY a.created DESC""",
         u.role,
         u.scope,
@@ -367,6 +368,16 @@ def access(c, u, field, id, lock=False):
         u.role,
     )
     check(a)
+    if a.mode == "shift":
+        check(
+            one(
+                c,
+                "SELECT 1 FROM reception WHERE assignment=%s AND admitted IS NOT NULL",
+                a.id,
+            ),
+            "QUEUED",
+            409,
+        )
     check(a.phase != "withdrawn", "WITHDRAWN", 409)
     return a
 
@@ -377,7 +388,20 @@ def session_view(c, u, a):
         c, "SELECT body FROM turn WHERE drill=%s AND seq<=%s ORDER BY seq", d.id, d.rev
     )
     state = restore(d.state)
-    independent = (a.growth_stage == 3 or a.mode == "final_exam") and (
+    shift = (
+        one(
+            c,
+            "SELECT level,target,first_ms,last_ms,replies,late FROM reception WHERE assignment=%s",
+            a.id,
+        )
+        if a.mode == "shift"
+        else None
+    )
+    independent = (
+        a.growth_stage == 3
+        or a.mode == "final_exam"
+        or (shift and shift.level == "hard")
+    ) and (
         d.status in ("ACTIVE", "SCORING")
         or (d.status == "REVIEW_PENDING" and u.role == "learner")
     )
@@ -399,19 +423,28 @@ def session_view(c, u, a):
         )
         if a.growth_stage == 2:
             tip = dict(task=tip["task"], can_show=False, target="", brief=True)
+    # Only a provisional score breakdown is visible before sign-off.
+    preview = reason = None
+    if d.status == "REVIEW_PENDING":
+        mark = one(c, "SELECT assessment FROM review WHERE drill=%s", d.id).assessment
+        reason = mark.get("routing_reason")
+        preview = dict(
+            scores={k: mark["items"][k]["score"] for k in DIMENSIONS},
+            serious=mark["serious"],
+        )
     return dict(
         session_id=d.id,
+        shift=dict(shift) if shift else None,
+        audit=integrity.findings(state)
+        if d.status == "PUBLISHED"
+        or (u.role == "coach" and d.status == "REVIEW_PENDING")
+        else [],
         final_exam=a.mode == "final_exam",
         group_id=a.group_id,
         retry_turn=a.retry_turn,
         retry_report=a.retry_report,
-        review_reason=one(
-            c,
-            "SELECT assessment->>'routing_reason' AS reason FROM review WHERE drill=%s",
-            d.id,
-        ).reason
-        if d.status == "REVIEW_PENDING"
-        else None,
+        review_reason=reason,
+        score_preview=preview,
         guidance=tip,
         growth=dict(skill=a.skill, stage=a.growth_stage) if a.growth_stage else None,
         example_views=state.example_views,
@@ -436,7 +469,8 @@ def session_view(c, u, a):
         card_ref=a.card_ref,
         source_report=a.source_report,
         title=d.state["card"].get("title"),
-        policy="" if independent else d.state["card"]["public"]["policy"],
+        # Open-book exams use the same public policy as practice, never the solution.
+        policy=state.card["public"]["policy"],
         opening=d.state.get("opening") or d.state["card"]["public"]["opening"],
         varied="variant" in d.state["card"],
         guided=d.state["card"].get("guided", False),
@@ -624,6 +658,8 @@ class DeskAction(Version):
         "submit",
         "follow",
         "escalate",
+        "receive",
+        "feedback",
         "resume",
         "finish",
         "example",
@@ -666,6 +702,14 @@ def modify(id, data, request, u, kind):
                 check(not paused, "PAUSED", 409)
                 check(
                     assignment.mode != "final_exam"
+                    and (
+                        assignment.mode != "shift"
+                        or not one(
+                            c,
+                            "SELECT 1 FROM reception WHERE assignment=%s AND level='hard'",
+                            assignment.id,
+                        )
+                    )
                     and assignment.growth_stage in (None, 1)
                     and mentor.enabled(state, assignment),
                     "NO_EXAMPLE",
@@ -699,6 +743,7 @@ def modify(id, data, request, u, kind):
                         id,
                         op,
                     )
+                    floor.advance(c, assignment.id, True)
                     return finish(c, op, dict(status="SCORING", rev=d.rev), 200)
                 state.no_progress_count = 0
                 state.bonus = 3
@@ -713,6 +758,8 @@ def modify(id, data, request, u, kind):
                 from app.domain.t02 import public_summary
 
                 state.role_summary = public_summary(state)
+                if action in ("submit", "receive", "feedback"):
+                    floor.schedule(c, state)
             sql(c, "UPDATE drill SET state=%s WHERE id=%s", asdict(state), id)
             return finish(c, op, dict(status="ACTIVE", rev=d.rev), 200)
         if kind == "turn":
@@ -721,7 +768,10 @@ def modify(id, data, request, u, kind):
             sql(
                 c, "UPDATE drill SET status='EXITED',reason='user_exit' WHERE id=%s", id
             )
+            floor.advance(c, assignment.id, True)
             return finish(c, op, dict(status="EXITED", session_id=id, rev=d.rev), 200)
+        if assignment.mode == "shift":
+            floor.sent(c, assignment.id)
         sql(c, "UPDATE drill SET pending=%s WHERE id=%s", op, id)
         sql(
             c,
@@ -1176,6 +1226,60 @@ def practice(data: Practice, request: Request, u=Depends(learner)):
             return old
         aid, code = pick(c, u, data.card_ref)
         return finish(c, op, dict(assignment_id=aid), code)
+
+
+class Shift(Input):
+    level: Literal["auto", "easy", "normal", "hard"] = "auto"
+
+
+@router.get("/floor")
+def reception(compact: bool = False, u=Depends(learner)):
+    with engine.connect() as c:
+        return dict(
+            rows=floor.board(c, u),
+            recommend=None if compact else floor.profile(c, u)[0],
+        )
+
+
+@router.post("/floor")
+def begin_shift(data: Shift, request: Request, u=Depends(learner)):
+    with opening_locks[hash((u.scope, u.id, "floor")) % len(opening_locks)]:
+        # Preflight transaction rolls back its placeholder. No lock during inference.
+        with engine.connect() as c:
+            _, old = replay(c, request, u, "shift", "floor", data)
+            if old:
+                return old
+            check(
+                not any(r["status"] in ("ACTIVE", "QUEUED") for r in floor.board(c, u)),
+                "SHIFT_ACTIVE",
+                409,
+            )
+            args = floor.prepare(c, u, data.level)
+            check(len(args[0]) >= 3, "UNAVAILABLE", 409)
+        rows = floor.build(u, *args)
+        with engine.begin() as c:
+            member(c, u, u.id)
+            op, old = replay(c, request, u, "shift", "floor", data)
+            if old:
+                return old
+            check(
+                not any(r["status"] in ("ACTIVE", "QUEUED") for r in floor.board(c, u)),
+                "SHIFT_ACTIVE",
+                409,
+            )
+            for ref in sorted(r[1] for r in rows):
+                check(
+                    one(
+                        c,
+                        "SELECT ref FROM card WHERE scope=%s AND ref=%s AND phase='published' FOR SHARE",
+                        u.scope,
+                        ref,
+                    ),
+                    "UNAVAILABLE",
+                    409,
+                )
+            floor.insert(c, u, rows)
+            return finish(c, op, dict(batch=rows[0][3]))
 
 
 from app.services import studio, quality_api

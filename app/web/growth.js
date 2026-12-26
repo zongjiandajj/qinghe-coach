@@ -1,6 +1,6 @@
 // Growth plans are computed by the server from the current learner's signed reports.
 const stageNames = ["带教练习", "减少提示", "独立考核"];
-const stageNotes = ["有思路和示范", "只给一句方向", "换题，无提示"];
+const stageNotes = ["有思路和示范", "只给一句方向", "换题，可查政策，独立作答"];
 const stageName = (n) => stageNames[n - 1];
 const growthLabel = (r) =>
   r.growth_stage

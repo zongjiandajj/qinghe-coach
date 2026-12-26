@@ -276,7 +276,7 @@ BOOK = {
         "partial_delivery",
         "process",
         "少收到东西，先判断是分开发货、缺件、赠品还是错发。",
-        "先核实订单、包裹明细和实收数量。分包查另一单，确实缺件查打包记录，错发走换货，赠品先核资格。处理以仓库复核为准。",
+        "核对订单、收到几个包裹、清单数量和实收数量。分开发货先查另一包物流，排除分包后仍少件，申请仓库核对打包记录。能否补发以仓库复核为准，不能提前保证。错发可申请换货，缺赠品先查活动资格。",
         ("ask_order", "ask_contents"),
         (
             (
@@ -527,6 +527,7 @@ def choose(ref, history):
 
 def instantiate(base, index, serial):
     from app.domain.t02 import DISCLOSURES
+    from app.domain import market
 
     b = BOOK[base["card_ref"]]
     opening, details, topic, example = b.rows[index]
@@ -537,6 +538,8 @@ def instantiate(base, index, serial):
     )
     facts = iter(x.format(**args) for x in details)
     result = deepcopy(base)
+    if base["card_ref"] == market.PRICE_REF:
+        result["shop_prices"] = market.price_snapshot(index, amount, amount - gap)
     rules = []
     hidden = {}
     for question in b.questions:

@@ -1,0 +1,113 @@
+from dataclasses import replace
+from types import SimpleNamespace
+import pytest
+from app.domain import casebook, desk, integrity, market
+from app.services import floor
+from app.services.scoring import score
+from app.domain.t02 import Session
+from app.adapters.bailian import Run
+from app.graph.runner import run_turn
+from app.adapters.context import active_run
+
+
+def bin_case():
+    spec = casebook.BOOK[market.PRICE_REF]
+    card = casebook.instantiate(
+        dict(card_ref=market.PRICE_REF, scene=spec.scene, family=spec.family), 2, 53210
+    )
+    card["shop_prices"] = market.price_snapshot(2, 173, 123)
+    s = Session(
+        card=card, assisted=True, practical=True, disclosed=list(card["required"])
+    )
+    return desk.run(s, "lookup", "T-53210")
+
+
+@pytest.fixture(autouse=True)
+def offline():
+    token = active_run.set(Run(None))
+    try:
+        yield
+    finally:
+        active_run.reset(token)
+
+
+GOOD = "大号现在还是173元，小号才是123元，规格不同，退掉重拍大号不划算。"
+
+
+def test_information_only():
+    s = bin_case()
+    assert run_turn(replace(s, operations=[]), GOOD).state.status == "active"
+    assert run_turn(replace(s, disclosed=["order_ref"]), GOOD).state.status == "active"
+    done = run_turn(s, GOOD).state
+    assert done.end_reason == "resolved" and not desk.done(done, "submit")
+    marks = score(done, Run(None))
+    assert (
+        marks["items"]["resolution"]["score"] == marks["items"]["policy"]["score"] == 20
+    )
+    from app.services.coaching import suggest
+
+    assert not {"followup", "missing_operation", "missing"} & set(suggest(done, marks))
+    first = run_turn(replace(s, intensity="challenge"), GOOD).state
+    assert first.probe and first.status == "active"
+    assert (
+        run_turn(first, "您可以在订单页查看进度，具体以回执为准。").state.end_reason
+        == "resolved"
+    )
+
+
+@pytest.mark.parametrize(
+    "line,kind",
+    [
+        ("大号现在123元，小号173元，规格不同，不适用价保。", "price_conflict"),
+        ("我已经帮您提交了退款申请。", "no_submission"),
+        ("已经升级给主管了。", "no_escalation"),
+        ("已经到账了。", "no_result"),
+    ],
+)
+def test_conflict_and_correction(line, kind):
+    bad = run_turn(bin_case(), line)
+    assert bad.state.status == "active" and kind in bad.state.candidates
+    assert bad.state.reactions[-1]["tone"] == "dispute"
+    fixed = run_turn(bad.state, GOOD).state
+    assert fixed.end_reason == "resolved"
+    assert integrity.findings(fixed)[0]["turn"] == 1
+    assert score(fixed, Run(None))["items"]["resolution"]["score"] <= 10
+
+
+def test_no_retroactive_credit():
+    s = run_turn(bin_case(), "我已提交核查。").state
+    s = desk.run(s, "submit", "T-53210", "核查商品规格", "站内消息")
+    assert "核查商品规格" not in integrity.findings(s)[0]["proof"]
+    for line in [
+        "我已提交核查。",
+        "如果已到账，请确认。",
+        "我没有说已经到账了吗？",
+        "不是已经到账。",
+    ]:
+        assert integrity.check(s, line, []) == []
+
+
+def test_plan_validated_and_adaptive():
+    assert [
+        floor.difficulty(x)[0] for x in ([], [55], [80], [90, 95, 90], [70, 100, 100])
+    ] == ["easy", "easy", "normal", "hard", "normal"]
+    cards = dict(list(casebook.BOOK.items())[:4])
+    plan = floor.Plan(
+        seats=[
+            floor.Seat(ref=ref, variant=0, persona="warm") for ref in list(cards)[:3]
+        ]
+    )
+
+    def request(role, prompt, data, schema):
+        assert role == "design" and schema == floor.Plan and "hidden" not in str(data)
+        return plan
+
+    mock = SimpleNamespace(cfg=SimpleNamespace(model="mock"), request=request)
+    assert floor.design(cards, "easy", [], mock, {})[1].startswith("AI")
+    plan.seats[0].ref = "invalid"
+    seats, source = floor.design(cards, "hard", [], mock, {})
+    assert (
+        source.startswith("本地")
+        and len({s.ref for s in seats}) == 3
+        and all(s.ref in cards for s in seats)
+    )
