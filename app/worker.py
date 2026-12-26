@@ -10,23 +10,58 @@ from app.services.scoring import restore, score
 from app.services import floor, grading, tutor, observability as obs
 
 
-def claim():
-    with engine.begin() as c:
-        j = one(
-            c,
-            """SELECT j.*,a.scope,d.rev FROM job j JOIN drill d ON j.drill=d.id JOIN assignment a ON a.id=d.assignment WHERE j.phase='ready' OR (phase='running' AND expires<now())
-            ORDER BY (kind='TURN') DESC,j.created FOR UPDATE OF j SKIP LOCKED LIMIT 1""",
-        )
-        if not j:
+MAX_ATTEMPTS = 3
+
+
+def fail_job(c, job, drill):
+    """The caller holds both rows. A scoring failure cannot undo a sent turn."""
+    sql(
+        c,
+        "UPDATE job SET phase='failed', token=NULL, expires=NULL WHERE id=%s",
+        job.id,
+    )
+    if job.kind == "TURN":
+        if drill.status != "ACTIVE" or drill.pending != job.op:
             return
-        token = uid()
-        sql(
-            c,
-            "UPDATE job SET phase='running',token=%s,expires=now()+interval '105 seconds',attempt=attempt+1 WHERE id=%s",
-            token,
-            j.id,
-        )
-        return dict(j, token=token)
+        sql(c, "UPDATE operation SET status='held' WHERE id=%s AND status='pending'", job.op)
+    elif drill.status != "SCORING":
+        return
+    sql(
+        c,
+        "UPDATE drill SET status='HELD',reason='worker_failure',pending=NULL WHERE id=%s",
+        drill.id,
+    )
+    floor.advance(c, drill.assignment, True)
+
+
+def claim():
+    # Crash recovery and explicit failures share a budget. Close spent leases
+    # one transaction at a time before moving on to the next available job.
+    while True:
+        with engine.begin() as c:
+            j = one(
+                c,
+                """SELECT j.*,a.scope,d.rev FROM job j
+                JOIN drill d ON j.drill=d.id JOIN assignment a ON a.id=d.assignment
+                WHERE j.phase='ready' OR (j.phase='running' AND j.expires<=now())
+                ORDER BY (j.kind='TURN') DESC,j.created,j.id
+                LIMIT 1 FOR UPDATE OF d,j SKIP LOCKED""",
+            )
+            if not j:
+                return
+            if j.attempt >= MAX_ATTEMPTS:
+                drill = one(c, "SELECT * FROM drill WHERE id=%s", j.drill)
+                fail_job(c, j, drill)
+                continue
+            token = uid()
+            sql(
+                c,
+                """UPDATE job SET phase='running',token=%s,
+                expires=clock_timestamp()+interval '105 seconds',attempt=attempt+1 WHERE id=%s""",
+                token,
+                j.id,
+            )
+            return dict(j, token=token)
 
 
 def compute(j):
@@ -185,22 +220,14 @@ def recover(j):
         )
         if not job:
             return
-        failed = job.attempt >= 3
-        sql(
-            c,
-            "UPDATE job SET phase=%s WHERE id=%s",
-            "failed" if failed else "ready",
-            job.id,
-        )
-        if failed:
+        if job.attempt >= MAX_ATTEMPTS:
+            fail_job(c, job, d)
+        else:
             sql(
                 c,
-                "UPDATE drill SET status='HELD',reason='worker_failure' WHERE id=%s",
-                d.id,
+                "UPDATE job SET phase='ready',token=NULL,expires=NULL WHERE id=%s",
+                job.id,
             )
-            floor.advance(c, d.assignment, True)
-            if d.pending:
-                sql(c, "UPDATE operation SET status='held' WHERE id=%s", d.pending)
 
 
 def once():

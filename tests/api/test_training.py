@@ -2658,3 +2658,73 @@ def test_growth_evidence_uses_published_grades_and_respects_scope():
     withdraw("DEMO/QH/01", ref)
     remaining = progress_view(learner)
     assert [x["report_id"] for x in remaining["recent"]] == [report_id]
+
+
+@pytest.mark.parametrize("kind", ["TURN", "SCORE"])
+def test_expired_job_cannot_take_a_fourth_lease(kind):
+    c = client()
+    sid = start(c)
+    if kind == "TURN":
+        send(c, sid, 0, A[0])
+    else:
+        play(c, sid, A)
+    leases = []
+    for _ in range(3):
+        job = worker.claim()
+        assert job["kind"] == kind
+        leases.append(job)
+        with engine.begin() as conn:
+            sql(conn, "UPDATE job SET expires=now()-interval '1 second' WHERE id=%s", job["id"])
+    assert len({lease["token"] for lease in leases}) == 3
+    stale = worker.compute(leases[-1])
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(lambda _: worker.claim(), range(2))) == [None, None]
+    assert not worker.finalize(leases[-1], stale)
+    worker.recover(leases[-1])
+    with engine.connect() as conn:
+        ended = one(conn, "SELECT status,reason,pending FROM drill WHERE id=%s", sid)
+        job = one(conn, "SELECT * FROM job WHERE id=%s", leases[-1]["id"])
+        op = one(conn, "SELECT status FROM operation WHERE id=%s", job.op)
+        assert job.attempt == 3 and job.phase == "failed"
+        assert ended.status == "HELD" and ended.reason == "worker_failure" and not ended.pending
+        assert op.status == ("held" if kind == "TURN" else "done")
+        assert one(conn, "SELECT count(*) n FROM review WHERE drill=%s", sid).n == 0
+
+
+def test_mixed_failures_and_expiry_share_a_retry_limit():
+    c = client()
+    sid = start(c)
+    send(c, sid, 0, A[0])
+    first = worker.claim()
+    worker.recover(first)
+    second = worker.claim()
+    with engine.begin() as conn:
+        sql(conn, "UPDATE job SET expires=now()-interval '1 second' WHERE id=%s", second["id"])
+    last = worker.claim()
+    worker.recover(second)
+    worker.recover(last)
+    assert not worker.once()
+    with engine.connect() as conn:
+        state = one(conn, "SELECT status,pending FROM drill WHERE id=%s", sid)
+        assert state.status == "HELD" and state.pending is None
+
+
+def test_exhausted_shift_job_admits_waiting_buyer_and_does_not_block_next_turn():
+    c = client()
+    post(c, "floor", {"level": "easy"})
+    first, second, waiting = c.get("floor").json()["rows"]
+    send(c, first["sid"], 0, "您好，麻烦提供订单号。")
+    abandoned = worker.claim()
+    send(c, second["sid"], 0, "您好，麻烦提供订单号。")
+    with engine.begin() as conn:
+        sql(
+            conn,
+            "UPDATE job SET attempt=3,expires=now()-interval '1 second' WHERE id=%s",
+            abandoned["id"],
+        )
+    assert worker.once()
+    rows = {x["sid"]: x for x in c.get("floor").json()["rows"]}
+    assert rows[first["sid"]]["status"] == "HELD"
+    assert rows[second["sid"]]["replies"] == 1
+    assert rows[waiting["sid"]]["status"] == "ACTIVE"
+    assert not worker.once()
