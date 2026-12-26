@@ -692,6 +692,7 @@ const actions = {
   growth: growthPage,
   takeGrowth,
   growthQuote,
+  growthCitation,
   async learnGrowth(who) {
     await refresh(who);
     await growthPage();

@@ -91,3 +91,10 @@ flowchart LR
 商品规格独立配置价格和库存，参考 [Shopify 多属性管理](https://help.shopify.com/zh-CN/manual/products/variants/add-variants)。工单阶段参考 [Zendesk 工单生命周期](https://support.zendesk.com/hc/zh-cn/articles/8263915942938)。模拟商品库中，收纳箱原规格的大号售价保持原单实付价，小号为展示的促销价。接单与回复分别设为提交后 5、20 分钟。这些数值是本项目自定的训练数据。
 
 交互参考 [阿里云客服工作台](https://help.aliyun.com/zh/document_detail/421018.html) 的沟通辅助与知识检索，以及 [Zendesk 会话侧栏检索](https://support.zendesk.com/hc/en-us/articles/4408826700570-Searching-for-help-center-content-relevant-to-tickets-from-Agent-Workspace) 和 [固定知识条目](https://support.zendesk.com/hc/en-us/articles/5780128753946-Linking-quoting-and-pinning-help-center-content-to-tickets-you-re-working-on)。模拟政策只适用于本项目。
+
+## 两场原话对照
+
+1. [成长接口](../app/main.py)按登录身份与班组校验学员。主管可切换本组学员，学员只能选择自己。
+2. [成长服务](../app/services/growth.py) 的 results 按发布时间取当前有效报告，排除待复核、已撤回、冻结和错题重练。最近五场由 comparison 提取五个维度的最终引用轮次、原话与理由。专项历史不重复附带这些原话。
+3. [对照面板](../app/web/growth.js) 在有效报告达到两份时显示，较近场次始终晚于较早场次。点原话跳转时重新请求相应报告并定位轮次。切换学员会重新获取报告，分差不会改变签认、专项推荐或晋级。
+4. 运行 `python -m scripts.test_browser --growth` 可演示四份模拟报告、五项能力、跳转及 390 和 320 像素布局。[接口用例](../tests/api/test_training.py) 另覆盖改分、撤回和跨学员限制。

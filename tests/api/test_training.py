@@ -2621,3 +2621,40 @@ def test_dispatch_uses_same_receipt_as_manual_actions(monkeypatch):
     assert len(s["desk"]["log"]) == 5
     with engine.connect() as con:
         assert not one(con, "SELECT 1 FROM dispatch_due")
+
+
+def test_growth_evidence_uses_published_grades_and_respects_scope():
+    learner = client()
+    other = client("U-03")
+    first = growth_attempt(learner, enrol_path(learner), "communication", 1)
+    assert progress_view(learner)["recent"] == []
+    released = sign_growth(first, dict(communication=20))
+    report_id = released["report_id"]
+    signed = learner.get("reports/" + report_id).json()["assessment"]["items"]
+    second = growth_attempt(learner, enrol_path(learner), "communication", 2)
+    assert len(progress_view(learner)["recent"]) == 1
+    newest = sign_growth(second, dict(communication=15))
+    view = progress_view(learner)
+    latest, earlier = view["recent"]
+    assert latest["report_id"] == newest["report_id"]
+    assert latest["scores"]["communication"] == 15
+    assert earlier["scores"]["communication"] == 20
+    for skill, item in signed.items():
+        assert earlier["evidence"][skill] == {
+            "turn": item["evidence"]["turn"],
+            "quote": item["evidence"]["quote"],
+            "reason": item["reason"],
+        }
+    assert "evidence" not in view["history"][0]
+    assert progress_view(client("U-02"), "U-01")["recent"] == view["recent"]
+    assert progress_view(other)["recent"] == []
+    assert other.get("growth?learner_id=U-01").status_code == 403
+    with engine.connect() as conn:
+        ref = one(
+            conn,
+            "SELECT card_ref FROM assignment WHERE id=%s",
+            released["next_assignment_id"],
+        ).card_ref
+    withdraw("DEMO/QH/01", ref)
+    remaining = progress_view(learner)
+    assert [x["report_id"] for x in remaining["recent"]] == [report_id]

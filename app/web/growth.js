@@ -130,7 +130,7 @@ function skillTable(d) {
    .map(([k, label]) => {
      const f = d.stats[k];
      return `<tr><th scope="row">${label}</th><td class="mean"><progress aria-label="${label}均分" max="20" value="${f.average}"></progress><b>${f.average}</b></td>
- ${list.map((r, i) => `<td><button data-action="report" data-id="${E(r.report_id)}" class="mark-cell ${r.flags[k] ? "low" : ""}" title="${E(r.title)} · ${label} ${r.scores[k]} 分${r.flags[k] ? " · " + E(r.flags[k]) : ""}" aria-label="第${i + 1}场 ${label} ${r.scores[k]} 分${r.flags[k] ? "，需加强" : ""}">${r.scores[k]}</button></td>`).join("")}
+ ${list.map((r, i) => `<td><button data-action="report" data-id="${E(r.report_id)}" class="mark-cell ${r.flags[k] ? "low" : ""}" title="${E(r.title)} · ${label} ${r.scores[k]} 分${r.flags[k] ? " · " + E(r.flags[k]) : ""}" aria-label="第${d.count - list.length + i + 1}场 ${label} ${r.scores[k]} 分${r.flags[k] ? "，需加强" : ""}">${r.scores[k]}</button></td>`).join("")}
  <td>${f.last_exam ? btn("report", f.cleared ? "已通过 ↗" : "待巩固 ↗", "plain", f.last_exam) : "<small>未考核</small>"}</td></tr>`;
    })
    .join("")}</tbody></table>
@@ -175,6 +175,7 @@ async function growthPage(id) {
      : btn("insights", "查看全部表现 →", "plain")
  }</div>
  <div class="growth-lead">${routeCard(d)}${explainPlan(d)}</div>${skillTable(d)}${growthLog(d)}</div>`;
+  compareGrowth(d);
   if ($("#growth-person"))
     $("#growth-person").onchange = (e) =>
       safe(() => growthPage(e.target.value));
@@ -215,4 +216,64 @@ async function growthQuote() {
   await inspect(e.report_id, true);
   if (detail?.report_id === e.report_id && $("#r" + e.turn))
     actions.jump(e.turn);
+}
+
+// Compare two signed reports without changing the training recommendation.
+function compareGrowth(d) {
+  if (d.recent.length < 2) return;
+  const rows = [...d.recent].reverse();
+  const reports = rows.map((row, i) => [
+    i,
+    "第" + (d.count - rows.length + i + 1) + "场 · " + row.title,
+  ]);
+  const section = document.createElement("section");
+  section.className = "panel growth-compare";
+  section.innerHTML = `<div class="split"><h2>两场原话对照</h2>
+    <select id="compare-skill" aria-label="对照能力">${options(
+      Object.entries(dims), d.last?.skill || d.plan.skill,
+    )}</select></div>
+    <p class="small">从最近 ${rows.length} 份有效报告中选两场。题目、提示和难度可能不同，分差仅供复盘。</p>
+    <div class="pair-options"><label>较早一场<select id="compare-first"></select></label>
+    <label>较近一场<select id="compare-last"></select></label></div>
+    <div id="pair-result" aria-live="polite"></div>`;
+  $(".skill-sheet").after(section);
+  const skill = $("#compare-skill");
+  const first = $("#compare-first");
+  const last = $("#compare-last");
+  first.innerHTML = options(reports.slice(0, -1), rows.length - 2);
+  function draw() {
+    const key = skill.value;
+    const earlier = rows[Number(first.value)];
+    const later = rows[Number(last.value)];
+    const delta = later.scores[key] - earlier.scores[key];
+    const change = delta === 0 ? "两场同分" : (delta > 0 ? "高 " : "低 ") + Math.abs(delta) + " 分";
+    function card(r) {
+      const citation = r.evidence[key];
+      const context = [shortDate(r.date), r.stage ? stageName(r.stage) : "常规任务"];
+      if (r.examples) context.push("看过示范");
+      return `<article>
+        <div class="split"><small>${E(context.join(" · "))}</small><b>${r.scores[key]} / 20</b></div>
+        <blockquote>“${E(citation.quote)}”</blockquote>
+        ${r.flags[key] ? `<b class="pair-flag">${E(r.flags[key])}</b>` : ""}
+        <p>${E(citation.reason)}</p>
+        ${btn("growthCitation", "回看第 " + citation.turn + " 轮 ↗", "plain", r.report_id)}
+      </article>`;
+    }
+    $("#pair-result").innerHTML = `<p class="pair-summary">${dims[key]}　${earlier.scores[key]} → ${later.scores[key]} 分　·　${change}</p>
+      <div class="pair-cards">${card(earlier)}${card(later)}</div>`;
+  }
+  first.onchange = () => {
+    const min = Number(first.value) + 1;
+    last.innerHTML = options(reports.slice(min), Math.max(min, Number(last.value) || rows.length - 1));
+    draw();
+  };
+  skill.onchange = last.onchange = draw;
+  first.onchange();
+}
+async function growthCitation(id) {
+  const entry = growthData.recent.find((r) => r.report_id === id);
+  if (!entry) return;
+  const turn = entry.evidence[$("#compare-skill").value].turn;
+  await inspect(id, true);
+  if (detail?.report_id === id && $("#r" + turn)) actions.jump(turn);
 }

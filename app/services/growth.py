@@ -130,6 +130,18 @@ def summary(row):
     }
 
 
+def comparison(row):
+    """Expose the signed scoring citation only, never the full session or draft."""
+    evidence = {}
+    for key in DIMENSIONS:
+        item = row["items"][key]
+        source = item["evidence"]
+        evidence[key] = dict(
+            turn=source["turn"], quote=source["quote"], reason=item["reason"]
+        )
+    return dict(summary(row), evidence=evidence)
+
+
 def diagnose(records):
     # A successful independent assessment clears older alerts for this skill.
     # A later miss reopens it; an expired recent window alone cannot certify it.
@@ -311,7 +323,7 @@ def plan(c, scope, learner):
     ).hexdigest()[:24]
     result = dict(
         count=len(records),
-        recent=[summary(r) for r in records[:WINDOW]],
+        recent=[comparison(r) for r in records[:WINDOW]],
         stats=stats,
         passed_exams=sum(
             1 for r in records if r["stage"] == 3 and r["outcome"]["passed"]
