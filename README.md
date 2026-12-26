@@ -67,8 +67,8 @@ python -m scripts.showcase --open
 
 | 业务问题 | 做法 | 代码 |
 | --- | --- | --- |
-| 买家会提前把答案说出来吗？ | 服务端保存题卡，逐轮选出可披露字段，买家生成器只接收允许的信息，输出再检查。 | [决策与披露](app/domain/t02.py#L259) · [图编排](app/graph/runner.py#L156) |
-| 模型慢、重复提交怎么办？ | 先保存请求，Worker 领取任务后在事务外推理，回写时验证任务归属和会话状态。 | [请求回执](app/main.py#L260) · [后台任务](app/worker.py#L13) |
+| 买家会提前把答案说出来吗？ | 服务端保存题卡，逐轮选出可披露字段，买家生成器只接收允许的信息，输出再检查。 | [决策与披露 · `decide`](app/domain/t02.py#L268) · [图编排 · `build_graph`](app/graph/runner.py#L167) |
+| 模型慢、重复提交怎么办？ | 先保存请求，Worker 领取任务后在事务外推理，回写时验证任务归属和会话状态。 | [请求回执 · `receipt`](app/main.py#L299) · [后台任务 · `claim`](app/worker.py#L37) |
 | 主管凭什么扣分？ | 政策、流程、解决、沟通、风险五维评分关联原话和轮次。证据不全、存在风险或结训考核转主管确认。 | [证据校验](app/services/scoring.py) · [复核分流](app/services/grading.py#L12) |
 | 申诉改判后是否仍然毕业？ | 按每项最后一次作答的有效报告计算，申诉中暂停计入，补考保留旧记录。 | [班级进度](app/services/cohorts.py#L146) · [并发与申诉测试](tests/api/test_training.py#L2239) |
 | 换提示词后评分变好了吗？ | 对固定对话做配对比较，分开统计误放、误拦、越权漏检与误报，可追溯到原话。 | [评测逻辑](app/services/quality.py#L352) · [留档说明](docs/verification.md) |
