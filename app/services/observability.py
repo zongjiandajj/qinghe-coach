@@ -150,6 +150,57 @@ def aggregate(rows, model=None, prices=None):
     )
 
 
+def queue_snapshot(c, scope):
+    """One grouped read. A timeout stays running in storage until the worker claims it."""
+    from app.worker import MAX_ATTEMPTS
+
+    groups = many(
+        c,
+        """WITH current_jobs AS (
+           SELECT j.kind, j.created, j.expires, j.attempt,
+             CASE WHEN j.phase='running' AND j.expires<=now() THEN 'expired'
+                  WHEN j.phase='running' AND j.expires IS NULL THEN 'unleased'
+                  WHEN j.phase='running' THEN 'active' ELSE j.phase END AS state
+             FROM job j JOIN drill d ON d.id=j.drill
+             JOIN assignment a ON a.id=d.assignment
+             WHERE a.scope=%s AND j.phase IN ('running','ready','failed')
+           )
+           SELECT kind, state, count(*) n,
+             count(*) FILTER (WHERE state IN ('ready','expired') AND attempt>=%s) exhausted,
+             greatest(0, floor(extract(epoch FROM now()-min(created))))::bigint age,
+             greatest(0, floor(extract(epoch FROM now()-min(expires))))::bigint overdue
+           FROM current_jobs GROUP BY kind,state""",
+        scope,
+        MAX_ATTEMPTS,
+    )
+    buckets = {
+        kind: dict(
+            ready=0,
+            active=0,
+            expired=0,
+            failed=0,
+            exhausted=0,
+            unleased=0,
+            oldest_ready_s=None,
+            overdue_s=None,
+        )
+        for kind in ("TURN", "SCORE")
+    }
+    totals = {}
+    for row in groups:
+        state = row["state"]
+        phase = "running" if state in ("expired", "active", "unleased") else state
+        totals[phase] = totals.get(phase, 0) + row["n"]
+        bucket = buckets[row["kind"]]
+        bucket[state] = row["n"]
+        bucket["exhausted"] += row["exhausted"]
+        if state == "ready":
+            bucket["oldest_ready_s"] = row["age"]
+        if state == "expired":
+            bucket["overdue_s"] = row["overdue"]
+    return totals, buckets
+
+
 def register(router, coach):
     @router.get("/risk-regression")
     def regression(u=Depends(coach)):
@@ -180,20 +231,20 @@ def register(router, coach):
                 simulation,
                 hours,
             )
-            jobs = many(
-                c,
-                """SELECT j.phase,count(*) n FROM job j JOIN drill d ON d.id=j.drill
-             JOIN assignment a ON a.id=d.assignment WHERE a.scope=%s AND j.phase IN ('running','ready','failed')
-             GROUP BY j.phase""",
-                u.scope,
-            )
+            queue, backlog = ({}, None) if simulation else queue_snapshot(c, u.scope)
         cut = len(rows) > 500
         rows = rows[:500]
         models = sorted({x["model"] for r in rows for x in r["data"]["calls"]})
         if model:
-            rows = [
-                r for r in rows if any(x["model"] == model for x in r["data"]["calls"])
-            ]
+            # The list, error histogram and totals should cover the same calls.
+            # The trace endpoint still supplies the full chain.
+            selected = []
+            for row in rows:
+                data = row["data"]
+                calls = [x for x in data["calls"] if x["model"] == model]
+                if calls:
+                    selected.append(dict(row, data=dict(data, calls=calls)))
+            rows = selected
         return dict(
             rows=rows,
             summary=aggregate(
@@ -203,7 +254,8 @@ def register(router, coach):
             ),
             models=models,
             limited=cut,
-            queue={} if simulation else {j["phase"]: j["n"] for j in jobs},
+            queue=queue,
+            backlog=backlog,
         )
 
     @router.get("/observations/{trace}")

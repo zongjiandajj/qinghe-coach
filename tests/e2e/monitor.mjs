@@ -40,6 +40,7 @@ try {
   await seen("重试成功");
   assert.equal(await p.locator(".opRows button").count(), 4);
   assert.doesNotMatch(await p.locator(".ops").innerText(), /undefined|NaN/);
+  assert.equal(await p.locator(".opQueue").count(), 0);
   await shot("incidents");
   await mobile("mobile");
   await act("opRates");
@@ -69,6 +70,16 @@ try {
   await act("close");
   await p.locator('[data-action="opSource"][data-id="live"]').click();
   await seen("后台任务");
+  await seen("租约过期");
+  assert.equal(await p.locator(".opQueue article").count(), 2);
+  assert.doesNotMatch(await p.locator(".opQueue").innerText(), /undefined|NaN/);
+  await Promise.all([
+    p.waitForResponse(r => r.url().includes("observations?hours=1")),
+    p.selectOption("#opHours", "1"),
+  ]);
+  await seen("累计失败");
+  await mobile("queue-mobile");
+  await shot("queue");
   await seen("本地脚本");
   await act("opTrace");
   await seen("validate → extract");

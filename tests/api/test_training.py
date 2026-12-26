@@ -2674,7 +2674,11 @@ def test_expired_job_cannot_take_a_fourth_lease(kind):
         assert job["kind"] == kind
         leases.append(job)
         with engine.begin() as conn:
-            sql(conn, "UPDATE job SET expires=now()-interval '1 second' WHERE id=%s", job["id"])
+            sql(
+                conn,
+                "UPDATE job SET expires=now()-interval '1 second' WHERE id=%s",
+                job["id"],
+            )
     assert len({lease["token"] for lease in leases}) == 3
     stale = worker.compute(leases[-1])
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -2686,7 +2690,11 @@ def test_expired_job_cannot_take_a_fourth_lease(kind):
         job = one(conn, "SELECT * FROM job WHERE id=%s", leases[-1]["id"])
         op = one(conn, "SELECT status FROM operation WHERE id=%s", job.op)
         assert job.attempt == 3 and job.phase == "failed"
-        assert ended.status == "HELD" and ended.reason == "worker_failure" and not ended.pending
+        assert (
+            ended.status == "HELD"
+            and ended.reason == "worker_failure"
+            and not ended.pending
+        )
         assert op.status == ("held" if kind == "TURN" else "done")
         assert one(conn, "SELECT count(*) n FROM review WHERE drill=%s", sid).n == 0
 
@@ -2699,7 +2707,11 @@ def test_mixed_failures_and_expiry_share_a_retry_limit():
     worker.recover(first)
     second = worker.claim()
     with engine.begin() as conn:
-        sql(conn, "UPDATE job SET expires=now()-interval '1 second' WHERE id=%s", second["id"])
+        sql(
+            conn,
+            "UPDATE job SET expires=now()-interval '1 second' WHERE id=%s",
+            second["id"],
+        )
     last = worker.claim()
     worker.recover(second)
     worker.recover(last)
@@ -2728,3 +2740,90 @@ def test_exhausted_shift_job_admits_waiting_buyer_and_does_not_block_next_turn()
     assert rows[second["sid"]]["replies"] == 1
     assert rows[waiting["sid"]]["status"] == "ACTIVE"
     assert not worker.once()
+
+
+def test_queue_overview_tracks_real_lease_state_without_mutation():
+    learner = client()
+    manager = client("U-02")
+    sid = start(learner)
+    send(learner, sid, 0, A[0])
+
+    def snapshot():
+        return manager.get("observations?hours=1&model=unknown").json()["backlog"][
+            "TURN"
+        ]
+
+    assert snapshot()["ready"] == 1
+    with engine.begin() as conn:
+        sql(
+            conn,
+            "UPDATE job SET created=now()-interval '2 minutes' WHERE drill=%s",
+            sid,
+        )
+    assert 120 <= snapshot()["oldest_ready_s"] < 130
+    assert client("U-09").get("observations").json()["backlog"]["TURN"]["ready"] == 0
+    assert manager.get("observations?simulation=true").json()["backlog"] is None
+    assert learner.get("observations").status_code == 403
+    job = worker.claim()
+    assert snapshot()["active"] == 1 and snapshot()["oldest_ready_s"] is None
+    with engine.begin() as conn:
+        sql(
+            conn,
+            "UPDATE job SET expires=now()-interval '30 seconds' WHERE id=%s",
+            job["id"],
+        )
+    state = snapshot()
+    assert state["active"] == 0 and state["expired"] == 1 and state["exhausted"] == 0
+    assert 30 <= state["overdue_s"] < 40
+    payload = manager.get("observations").json()
+    assert payload["queue"] == {"running": 1}
+    assert all(
+        value not in json.dumps(payload["backlog"])
+        for value in (job["token"], job["id"], sid)
+    )
+    with engine.begin() as conn:
+        assert (
+            one(conn, "SELECT token FROM job WHERE id=%s", job["id"]).token
+            == job["token"]
+        )
+        sql(
+            conn,
+            "UPDATE job SET attempt=%s WHERE id=%s",
+            worker.MAX_ATTEMPTS,
+            job["id"],
+        )
+    assert snapshot()["exhausted"] == 1
+    assert worker.claim() is None
+    assert snapshot()["failed"] == 1 and snapshot()["exhausted"] == 0
+
+
+def test_queue_score_backlog_disappears_on_completion():
+    learner = client()
+    manager = client("U-02")
+    sid = start(learner)
+    play(learner, sid, A)
+    queue = manager.get("observations").json()["backlog"]
+    assert queue["TURN"]["ready"] == 0 and queue["SCORE"]["ready"] == 1
+    assert worker.once()
+    assert manager.get("observations").json()["queue"] == {}
+
+
+def test_filter_model_does_not_count_another_models_failure():
+    from app.services import observability as obs
+
+    trace = uid()
+    with obs.observe("DEMO/QH/01", trace, "TURN", 1, simulated=True):
+        with obs.measure("extract", "first"):
+            obs.provider_usage({"usage": {"prompt_tokens": 5, "completion_tokens": 3}})
+        with obs.measure("buyer", "second") as call:
+            call["status"] = "RATE_LIMIT"
+            call["fallback"] = True
+    manager = client("U-02")
+    url = "observations?simulation=true&model="
+    first = manager.get(url + "first").json()
+    assert first["models"] == ["first", "second"]
+    assert first["summary"]["count"] == 1 and first["summary"]["failed"] == 0
+    assert [x["model"] for x in first["rows"][0]["data"]["calls"]] == ["first"]
+    second = manager.get(url + "second").json()
+    assert second["summary"]["failed"] == second["summary"]["fallback"] == 1
+    assert len(manager.get("observations/" + trace).json()[0]["data"]["calls"]) == 2

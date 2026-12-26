@@ -77,8 +77,29 @@ function opStage(r) {
      .join("") || "<small>未调用模型</small>"
  }</div>`;
 }
+function queuePanel(backlog) {
+  if (!backlog) return "";
+  const duration = (s) =>
+    s == null ? "—" : s < 60 ? s + " 秒" : Math.floor(s / 60) + " 分 " + (s % 60) + " 秒";
+  const cells = Object.entries(backlog).map(([kind, q]) => {
+    const notes = [];
+    if (q.unleased) notes.push(`${q.unleased} 条缺少租约时间，请检查任务状态。`);
+    if (q.exhausted) notes.push(`${q.exhausted} 条已达重试上限，等待后台标记失败。`);
+    if (q.expired) notes.push(`最长已过期 ${duration(q.overdue_s)}。请检查工作进程是否在领取任务。`);
+    if (q.ready) notes.push(`最早的等待任务创建于 ${duration(q.oldest_ready_s)}前，含重试耗时。`);
+    return `<article><b>${E(opNames[kind] || kind)}</b>
+      <dl>${[["等待", q.ready], ["执行中", q.active], ["租约过期", q.expired], ["累计失败", q.failed]]
+        .map(([label, n]) => `<div><dt>${label}</dt><dd>${n}</dd></div>`).join("")}</dl>
+      ${notes.length ? `<small class="opWarn">${notes.join(" ")}</small>` : ""}</article>`;
+  });
+  return `<section class="opQueue panel">
+    <div class="split wrap"><h2>后台任务</h2><small>本店当前快照 · 不受时段和模型筛选影响</small></div>
+    <div class="opLanes">${cells.join("")}</div>
+    <small>按任务统计。租约过期后等待回收，执行中只含租约有效的任务。累计失败来自本店保留的历史记录。刷新可重新查询。</small>
+  </section>`;
+}
 function renderOps() {
-  const { summary: s, models, queue: q, rows } = monitor;
+  const { summary: s, models, backlog, rows } = monitor;
   const stats = [
     ["模型请求", s.count, "包含校验与重试"],
     ["异常请求", s.failed, "含未通过内容校验"],
@@ -116,10 +137,11 @@ function renderOps() {
    ],
    opHours,
  )}</select><select aria-label="模型筛选" id="opModel">${options([["", "全部模型与本地任务"], ...models.map((m) => [m, m])], opModel)}</select></div></div>
- <div class="opBanner">${opMode ? "故障演练　/　模拟超时、限流和格式错误。延迟和 Token 均为模拟值，不产生费用。" : `后台任务　/　等待 ${q.ready || 0}　·　执行中 ${q.running || 0}　·　失败 ${q.failed || 0}　　${db.showcase ? "离线体验库 · 无真实云调用" : "当前店铺 · 仅统计升级后的记录"}`}</div>
+ ${opMode ? '<div class="opBanner">故障演练　/　模拟超时、限流和格式错误。延迟和 Token 均为模拟值，不产生费用。</div>' : queuePanel(backlog)}
+ ${!opMode && db.showcase ? '<small>离线体验库 · 无真实云调用</small>' : ""}
  <section class="opStats">${stats.map(([name, value, note]) => `<div><span>${name}</span><strong>${value}</strong><small>${note}</small></div>`).join("")}</section>
  <div class="opGrid"><section class="panel"><div class="split wrap"><h2>执行记录</h2><select id="opFilter" aria-label="过滤异常">${options([["all", "全部记录"], ["failed", "仅看异常"], ...problems.map(([k]) => [k, opIssues[k] || k])], opFilter)}</select></div>
- <small>${filtered.length} 条阶段记录${monitor.limited ? " · 仅取时段内最近 500 条" : ""}　点击查看同一链路的全部阶段</small>
+ <small>${filtered.length} 条阶段记录${monitor.limited ? " · 仅取时段内最近 500 条" : ""}　${opModel ? "仅统计所选模型的请求，耗时为阶段总时长。" : ""}点击查看同一链路的全部阶段</small>
  <div class="opRows">${range.map((r) => `<button data-action="opTrace" data-id="${E(r.trace)}"><span><b>${E(opCaption(r))}</b><small>${new Date(r.created).toLocaleTimeString()} · ${E(r.trace.slice(0, 8))}</small></span><span>${opSource(r)}<small>${r.data.calls.length} 次请求</small></span><span class="phase ${opFailure(r) ? "amber" : "mint"}">${opState(r)}</span><span>${r.data.ms} ms　›</span></button>`).join("") || '<p class="empty">暂无匹配记录。完成一轮练习后刷新。</p>'}</div>
  <div class="split"><small>每个阶段耗时含本地处理</small><div class="row">${opPage ? btn("opPage", "上一页", "plain", "-1") : ""}${filtered.length > (opPage + 1) * 8 ? btn("opPage", "下一页", "plain", "1") : ""}</div></div></section>
  <aside><section class="panel"><h2>异常分布</h2>${problems.map(([k, n]) => `<button class="opWhy" data-action="opIssue" data-id="${E(k)}"><span>${E(opIssues[k] || k)}</span><progress max="${s.failed}" value="${n}"></progress><b>${n}</b></button>`).join("") || "<small>当前范围没有异常请求</small>"}</section>
