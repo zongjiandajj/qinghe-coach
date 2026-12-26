@@ -111,3 +111,36 @@ def test_plan_validated_and_adaptive():
         and len({s.ref for s in seats}) == 3
         and all(s.ref in cards for s in seats)
     )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "大号173元而小号119元，规格不同，不适用价保。",
+        "173元是大号而119元是小号，规格不同，不适用价保。",
+        "大号173元、小号119元，规格不同，不适用价保。",
+        "大号１７３．００元，小号１２３．５０元，规格不同，不适用价保。",
+        "大号173元 119元对应小号，规格不同，不适用价保。",
+    ],
+)
+def test_second_quote_cannot_hide_behind_correct_price(line):
+    bad = run_turn(bin_case(), line).state
+    assert bad.status == "active" and "price_conflict" in bad.candidates
+    assert bad.reactions[-1]["tone"] == "dispute"
+    assert integrity.findings(bad)[0]["proof"] == "大号 ¥173 / 小号 ¥123"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "大号现在是123元？",
+        "请问大号现在是123元吗？",
+        "您说大号123元，我帮您核实。",
+        "如果大号123元，您会考虑吗？",
+        "大号不是123元。",
+        "大号173元、小号123元，规格不同，不适用价保。",
+        "173.00元对应大号，123元是小号，规格不同，不适用价保。",
+    ],
+)
+def test_quote_context_avoids_false_disputes(line):
+    assert "price_conflict" not in market.check_explanation(bin_case(), line, [])

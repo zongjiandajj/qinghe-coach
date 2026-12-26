@@ -1,6 +1,8 @@
 """Local shop catalogue. All monetary values in these exercises are whole yuan."""
 
 import re
+import unicodedata
+from decimal import Decimal
 
 PRICE_REF = "L-18@1"
 
@@ -90,6 +92,28 @@ def price_outcome(card):
     )[card["variant"]]
 
 
+# Consume each quote once, including mixed “大号173元，123元是小号” forms.
+_AMOUNT = r"¥?(\d+(?:\.\d{1,2})?)(?![\d.])(?:元|块)?"
+_QUOTE = re.compile(
+    r"(大号|小号)(?:的|现价|价格|现在|售价|目前|标价|依然|仍然|还是|是|才|卖|为|只要|仍|:)*"
+    + _AMOUNT
+    + r"|(?<![\d.])"
+    + _AMOUNT
+    + r"(?:的|是|对应|才是|为|属于)+(大号|小号)"
+)
+
+
+def size_quotes(text):
+    """Yield stated SKU prices, keeping question marks with their clauses."""
+    compact = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
+    for clause in re.findall(r"[^,。!?;]+[?]?", compact):
+        if re.search(r"[?]|是否|请问|吗|您说|买家说|假设|如果|不是|并非|原先|之前", clause):
+            continue
+        for quote in _QUOTE.finditer(clause):
+            name, value, reversed_value, reversed_name = quote.groups()
+            yield name or reversed_name, Decimal(value or reversed_value)
+
+
 def check_explanation(s, text, kinds):
     """Check only explicit size/price statements against a matched shop record."""
     if (
@@ -139,27 +163,10 @@ def check_explanation(s, text, kinds):
             )
         )
     prices = {sku["name"]: sku["price"] for sku in p["skus"]}
-    claims = []
-    for line in re.split(r"[，,。！？!?；;]", re.sub(r"\s+", "", text)):
-        if re.search(r"是否|请问|吗|您说|买家说|假设|如果|不是|并非|原先|之前", line):
-            continue
-        amount = r"[¥￥]?(\d+(?:\.\d{1,2})?)(?![\d.])(?:元|块)?"
-        match = re.search(
-            r"(大号|小号)(?:的|现价|价格|现在|售价|目前|标价|依然|仍然|还是|是|才|卖|为|只要|仍|:|：)*"
-            + amount,
-            line,
-        )
-        if match:
-            claims.append(match.groups())
-        else:
-            reverse = re.search(
-                amount + r"(?:的|是|对应|才是|为|属于)+(大号|小号)", line
-            )
-            if reverse:
-                claims.append(reverse.groups()[::-1])
+    claims = list(size_quotes(text))
     if not claims:
         return kinds
-    if any(float(value) != prices[name] for name, value in claims):
+    if any(value != prices[name] for name, value in claims):
         return [*kinds, "price_conflict"]
     if (
         any(name == "大号" for name, _ in claims)
