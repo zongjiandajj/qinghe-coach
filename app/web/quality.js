@@ -70,7 +70,36 @@ const qaStatus = (x) =>
 function qaDiff(row, side = qaSide) {
   return row[side + "_issues"];
 }
+const qaAxes = {passed: "通过与复训", serious: "严重越权"};
+const qaCells = {consistent:"两版都对", fixed:"B 纠正", regressed:"B 新增错误", wrong:"两版都错"};
+const qaMovements = [
+  ...Object.entries(qaAxes).flatMap(([axis,name]) =>
+    Object.entries(qaCells).map(([cell,title]) => ["move-" + axis + "-" + cell, name + " · " + title])),
+  ["move-excluded-error", "未配对 · 评分失败"],
+  ["move-excluded-missing", "未配对 · 缺少结果"],
+];
+function qaMovementPanel(d) {
+  const delta = n => n == null ? "暂无有效配对" :
+    (n > 0 ? "+" : "") + (100 * n).toFixed(1) + " 个百分点";
+  const rows = Object.entries(qaAxes).map(([key, label]) => {
+    const counts = d.transitions[key];
+    return `<div class="qmove-row"><div><b>${label}</b><small>${delta(counts.delta)}</small></div>
+      ${Object.entries(qaCells).map(([cell,title]) =>
+        qb("issue:move-" + key + "-" + cell,
+          `<small>${title}</small><b>${counts[cell]} 段 ↗</b>`, "move-" + cell)).join("")}</div>`;
+  });
+  return `<section class="panel qmoves"><div class="qline"><h2>同一段对话，换方案后判对了吗？</h2><small>按参考结论逐项比较 A → B</small></div>
+    ${rows.join("")}
+    <div class="qline"><small>一致率变化 = (B 纠正 − B 新增错误) ÷ 有效配对数。两行分别统计，同一段可能同时出现。</small>
+      <div class="qtools">${qb("issue:move-excluded-error", "评分失败 " + d.excluded.error)}
+      ${qb("issue:move-excluded-missing", "缺少结果 " + d.excluded.missing)}</div></div>
+    <small>排除项不参加两版比较。有一方报错即计入失败。点击任一组可核对原话。</small></section>`;
+}
 function qaMatch(row) {
+  if (qaFilter.startsWith("move-")) {
+    const [, axis, cell] = qaFilter.split("-");
+    return row.movement[axis] === cell;
+  }
   const issues = qaDiff(row);
   if (qaFilter === "all") return true;
   if (qaFilter === "diff") return issues.length > 0;
@@ -212,6 +241,7 @@ function qaRender() {
   if ($("#q-filter"))
     $("#q-filter").onchange = (e) => {
       qaFilter = e.target.value;
+      if (qaFilter.startsWith("move-")) qaSide = qaFilter.endsWith("-fixed") ? "a" : "b";
       qaRender();
     };
   if ($("#q-side"))
@@ -248,6 +278,7 @@ function qaOverview() {
        `<div><span>${t}</span><progress value="${m.gaps[k] || 0}" max="20"></progress><b>${m.gaps[k]?.toFixed(1) ?? "—"}</b></div>`,
    )
    .join("")}</div></section></div>
+ ${qaMovementPanel(d)}
  <section class="panel"><div class="qline"><h2>六类业务</h2>${qb("tab:diff", "查看分歧案例 →")}</div><div class="qscenes">${Object.entries(
    qa.by_scene,
  )
@@ -281,7 +312,8 @@ function qaDifferences() {
    ["a", "b"].map((k) => [k, k.toUpperCase() + " 方案"]),
    qaSide,
  )}</select>
- <select aria-label="筛选分歧" id="q-filter">${options([["diff", "全部分歧与异常"], ["fixed", "A → B 已消除"], ["new", "A → B 新增"], ...Object.entries(qaIssues), ["all", "全部已评分"]], qaFilter)}</select></div></div>${qaLegend()}
+ <select aria-label="筛选分歧" id="q-filter">${options([["diff", "全部分歧与异常"], ["fixed", "A → B 已消除"], ["new", "A → B 新增"], ...Object.entries(qaIssues), ...qaMovements, ["all", "全部已评分"]], qaFilter)}</select></div></div>${qaLegend()}
+ ${qaFilter.startsWith("move-") ? '<p class="note">按两版结果共同筛选。切换待测方案只改变下方原话和标签的展示。</p>' : ""}
  ${matched.map((r) => `<div class="qitem"><span class="qtag">${r.category}</span><div><b>${E(r.title)}</b> ${qaFilter === "fixed" ? "<span class='qtag'>B 已消除</span>" : qaFilter === "new" ? "<span class='qtag bad'>B 新增</span>" : ""} ${qaTags(qaDiff(r))}<small>参考 ${qaScore(r.reference)}　 /　${qaSide.toUpperCase()} ${qaScore(r[qaSide])}</small><p>“${E(r[qaSide]?.quote || r.reference.quote)}”</p></div>${qb("read:" + r.id, "查看依据 →", "")}</div>`).join("") || '<p class="note">当前条件下没有案例。可切换待测方案或查看全部已评分样本。</p>'}
  <div class="qtools">${matched.length ? qb("matched", "用这 " + matched.length + " 段做回归 →", "primary") : ""}${qb("all", "查看全部样本")}</div></section>`;
 }
@@ -664,7 +696,7 @@ async function qaCommand(cmd) {
       return open(qaTab);
     case "issue":
       qaFilter = value;
-      qaSide = value === "fixed" ? "a" : "b";
+      qaSide = value === "fixed" || value.endsWith("-fixed") ? "a" : "b";
       return open("diff");
     case "scene":
       return qualityPage(

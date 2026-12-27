@@ -327,6 +327,7 @@ def page(c, u, source, batch, category):
             )
             r[key] = out
             r[key + "_issues"] = q.issues(r["reference"], out) if out else []
+        r["movement"] = q.movement(r)
         if s["id"] in previous and previous[s["id"]]:
             r["previous"] = q.issues(r["reference"], previous[s["id"]])
         rows.append(r)

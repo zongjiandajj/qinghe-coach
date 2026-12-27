@@ -2835,7 +2835,10 @@ def test_learner_pending_text_uses_the_accepted_request_only():
     path = "sessions/" + sid
     assert learner.get(path).json()["pending_text"] is None
     accepted = send(learner, sid, 0, A[0], "original")
-    assert send(learner, sid, 0, "另一个窗口草稿", "other", 409)["detail"] == "TURN_PENDING"
+    assert (
+        send(learner, sid, 0, "另一个窗口草稿", "other", 409)["detail"]
+        == "TURN_PENDING"
+    )
     pending = learner.get(path).json()
     assert pending["pending"] == accepted["operation_id"]
     assert pending["pending_text"] == A[0]
@@ -2865,3 +2868,36 @@ def test_pending_message_disappears_when_job_exhausts_retries():
     assert current["status"] == "HELD"
     assert current["pending"] is current["pending_text"] is None
     assert "临时信息" not in str(current)
+
+
+def test_quality_transition_cells_reconcile_with_sample_ids_and_scene():
+    coach = client("U-02")
+    for path in ("quality", "quality?category=物流"):
+        response = coach.get(path).raise_for_status().json()
+        summary = response["summary"]
+        for axis, table in summary["transitions"].items():
+            for key in ("consistent", "fixed", "regressed", "wrong"):
+                assert table[key] == sum(
+                    row["movement"].get(axis) == key for row in response["rows"]
+                )
+            assert (
+                table["delta"]
+                == (table["fixed"] - table["regressed"]) / summary["paired"]
+            )
+            assert (
+                table["consistent"]
+                + table["fixed"]
+                + table["regressed"]
+                + table["wrong"]
+                == summary["paired"]
+            )
+            if axis == "passed":
+                assert (
+                    table["fixed"] + table["consistent"]
+                    == summary["b"]["agreement"]["count"]
+                )
+            else:
+                assert (
+                    table["wrong"] + table["regressed"]
+                    == summary["b"]["miss"]["count"] + summary["b"]["alarm"]["count"]
+                )

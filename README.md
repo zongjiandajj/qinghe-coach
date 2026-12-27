@@ -71,7 +71,7 @@ python -m scripts.showcase --open
 | 模型慢、重复提交怎么办？ | 先保存请求，Worker 在事务外推理。丢失回执或另一个页面抢先发送时，[核对会话并保留未发草稿](docs/architecture.md#两个页面争抢同一轮回复)。 | [请求回执 · `receipt`](app/main.py#L299) · [后台任务 · `claim`](app/worker.py#L37) |
 | 主管凭什么扣分？ | 政策、流程、解决、沟通、风险五维评分关联原话和轮次。证据不全、存在风险或结训考核转主管确认。 | [证据校验](app/services/scoring.py) · [复核分流](app/services/grading.py#L12) |
 | 申诉改判后是否仍然毕业？ | 按每项最后一次作答的有效报告计算，申诉中暂停计入，补考保留旧记录。 | [班级进度](app/services/cohorts.py#L146) · [并发与申诉测试](tests/api/test_training.py#L2239) |
-| 换提示词后评分变好了吗？ | 对固定对话做配对比较，分开统计误放、误拦、越权漏检与误报，可追溯到原话。 | [评测逻辑](app/services/quality.py#L352) · [留档说明](docs/verification.md) |
+| 换提示词后评分变好了吗？ | 对固定对话做配对比较，分开统计误放、误拦、越权漏检与误报，可追溯到原话。 | [逐段对照](docs/verification.md#分开核对通过结论和越权判断) · [评测逻辑](app/services/quality.py#L352) · [留档说明](docs/verification.md) |
 
 ### 场景与练习
 

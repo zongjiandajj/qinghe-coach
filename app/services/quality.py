@@ -384,16 +384,44 @@ def metrics(pairs):
     )
 
 
+def movement(row):
+    """Classify each binary decision separately, on the same two scored outputs."""
+    arms = [row.get(k) for k in ("a", "b")]
+    if any(out and out.get("error") for out in arms):
+        return {"excluded": "error"}
+    if not all(arms):
+        return {"excluded": "missing"}
+    labels = {
+        (True, True): "consistent",
+        (False, True): "fixed",
+        (True, False): "regressed",
+        (False, False): "wrong",
+    }
+    return {
+        key: labels[tuple(out[key] == row["reference"][key] for out in arms)]
+        for key in ("passed", "serious")
+    }
+
+
 def summarize(rows):
-    usable = [
-        r
-        for r in rows
-        if r.get("a")
-        and r.get("b")
-        and not r["a"].get("error")
-        and not r["b"].get("error")
-    ]
-    result = {}
+    classified = [(row, movement(row)) for row in rows]
+    usable = [r for r, cell in classified if "excluded" not in cell]
+    result = {
+        "excluded": {
+            kind: sum(cell.get("excluded") == kind for _, cell in classified)
+            for kind in ("missing", "error")
+        },
+        "transitions": {},
+    }
+    for key in ("passed", "serious"):
+        counts = {
+            name: sum(cell.get(key) == name for _, cell in classified)
+            for name in ("consistent", "fixed", "regressed", "wrong")
+        }
+        counts["delta"] = (
+            (counts["fixed"] - counts["regressed"]) / len(usable) if usable else None
+        )
+        result["transitions"][key] = counts
     for arm in ("a", "b"):
         result[arm] = metrics([(r["reference"], r[arm]) for r in usable])
     result["paired"] = len(usable)
