@@ -51,19 +51,20 @@ function classSummary(g) {
   return `<section class="classBanner"><div><small>${db.showcase ? "离线体验　/　虚构学员 · 模拟签认" : "岗位培训　/　" + (coach() ? "主管视图" : "个人进度")}</small><h2>${E(g.name)}</h2><p>${g.slots.length - 1} 项必修　·　1 项独立考核　·　主管签认</p></div>
 <div class="classMetrics">${stats.map(([k, n]) => `<div><small>${k}</small><strong>${n}</strong></div>`).join("")}</div></section>`;
 }
-function classInsights(g) {
-  const counted = g.learners.flatMap((p) =>
-    p.slots
-      .map((t) => t.history.at(-1))
-      .filter((r) => ["PASSED", "REPEAT"].includes(r?.status)),
+function coachingRows(g) {
+  return g.learners.flatMap((p) =>
+    p.slots.filter((t) => t.coaching != null).map((t) => ({ p, t })),
   );
-  const weak = Object.entries(dims)
-    .map(([key, label]) => [
-      label,
-      counted.filter((r) => r.weak.includes(key)).length,
-    ])
-    .filter((r) => r[1])
+}
+function classInsights(g) {
+  const counted = coachingRows(g);
+  const weak = Object.keys(dims)
+    .map((key) => [key, counted.filter(({ t }) => t.coaching[key]).length])
+    .filter(([, n]) => n)
     .sort((a, b) => b[1] - a[1]);
+  const links = weak.map(([key, n]) =>
+    btn("classSkill", dims[key] + " · " + n + " 份 →", "skillLink", key),
+  ).join("");
   const urgent = g.learners.flatMap((p) =>
     p.slots
       .filter((t) => ["APPEAL", "REVIEW_PENDING"].includes(t.status))
@@ -72,7 +73,10 @@ function classInsights(g) {
   const next = urgent[0];
   return `<div class="classInsights">
 <section class="panel"><h3>${coach() ? "待处理" : "我的进度"}</h3><p>${coach() ? `${urgent.length} 份待复核，${g.learners.filter((p) => p.phase === "需补练").length} 人需补练或补考。` : "必修全部达标后解锁考核，考核可查店铺政策，不提供示范话术。"}${coach() && next ? btn("open", "复核" + E(next[0].name) + "的作答 →", "plain", next[1].aid) : ""}</p></section>
-<section class="panel"><h3>优先辅导</h3><p>${weak.length ? weak.map(([k, n]) => k + " " + n + " 次").join("　") : "暂未发现低于 15 分的维度。"}<small>最近一次作答中已确认的 ${counted.length} 份报告，按单项低于 15 分统计。</small></p></section></div>`;
+<section class="panel"><h3>优先辅导</h3>
+<div class="skillList">${links || "暂未发现低于 15 分的维度。"}</div>
+<small>共 ${counted.length} 份有效报告，按单项低于 15 分统计。每项只看最后一次作答，考核需必修仍达标。</small>
+</section></div>`;
 }
 const cohortActions = {
   async cohorts(gid = "") {
@@ -180,6 +184,32 @@ const cohortActions = {
     await cohortActions.cohorts(currentPlan.id);
     if (!coach()) await openTask(r.assignment_id);
     else notify("已派发新任务，历史记录保留。");
+  },
+  classSkill(key) {
+    const rows = coachingRows(currentPlan)
+      .filter(({ t }) => t.coaching[key])
+      .sort((a, b) => a.t.coaching[key].score - b.t.coaching[key].score);
+    const learners = new Set(rows.map(({ p }) => p.id));
+    const cards = rows.map(({ p, t }) => {
+      const { score, turn } = t.coaching[key];
+      const source = turn ? "　·　第 " + turn + " 轮" : "";
+      return `<article class="skillCase">
+        <div><strong>${E(p.name)}</strong><b>${score} / 20</b></div>
+        <p>${t.exam ? "考核" : "必修"} · ${E(t.title)}</p>
+        <small>第 ${t.attempt} 次作答${source}</small>
+        ${btn("skillReport", "定位评分依据 →", "plain", key + ":" + t.aid)}
+      </article>`;
+    });
+    modal(
+      dims[key],
+      `<p>${learners.size} 人 · ${rows.length} 份报告，按单项得分从低到高排列。</p>${cards.join("")}`,
+    );
+  },
+  async skillReport(value) {
+    const [key, aid] = value.split(":");
+    dialog.close();
+    await openTask(aid);
+    if ($("#grade-" + key)) actions.gradeAt(key);
   },
   classDetail(who) {
     const p = currentPlan.learners.find((p) => p.id === who);

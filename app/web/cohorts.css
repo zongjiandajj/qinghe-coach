@@ -287,3 +287,43 @@ button.APPEAL {
 .classSheet.cols-4 {
   --cols: 4;
 }
+.skillList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  color: var(--muted);
+}
+.skillLink {
+  color: var(--green);
+  background: #eaf6ec;
+  border: 1px solid #cee6d5;
+  padding: 7px 12px;
+  font-size: 14px;
+}
+.skillLink:hover {
+  background: #d8efde;
+}
+.skillCase {
+  background: #f5f8f4;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.skillCase > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.skillCase b {
+  color: #904518;
+}
+.skillCase p {
+  margin: 8px 0 2px;
+}
+.skillCase .plain {
+  display: block;
+  margin-top: 8px;
+}

@@ -176,7 +176,7 @@ def summarize(c, u, gid, who=None):
         selected,
     )
     ensure(rows)
-    people = {}
+    people, signals = {}, {}
     for r in rows:
         p = people.setdefault(
             r["learner"],
@@ -188,7 +188,12 @@ def summarize(c, u, gid, who=None):
         )
         t = p["slots"][r["slot"] - 1]
         items = r.pop("items") or {}
-        r["weak"] = [k for k, v in items.items() if v.get("score", 20) < 15]
+        signals[r["id"]] = {
+            k: dict(score=v["score"], turn=(v.get("evidence") or {}).get("turn"))
+            for k, v in items.items()
+            if v.get("score") is not None and v["score"] < 15
+        }
+        r["weak"] = list(signals[r["id"]])
         if t["phase"] == "withdrawn":
             r["status"] = "HELD"
         elif r["contested"]:
@@ -222,6 +227,13 @@ def summarize(c, u, gid, who=None):
             exam["status"] = "READY"
         p["done"] = passed
         p["ready"] = ready
+        # None means ineligible. An empty mapping is an eligible report without lows.
+        for t in p["slots"]:
+            t["coaching"] = (
+                signals[t["aid"]]
+                if t["status"] in ("PASSED", "REPEAT") and (not t["exam"] or ready)
+                else None
+            )
         p["graduated"] = ready and exam["status"] == "PASSED"
         p["phase"] = (
             "毕业"

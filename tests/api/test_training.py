@@ -2324,6 +2324,13 @@ def test_v12_exam_and_appeal(monkeypatch):
     )
     assert board()["first_count"] == 1 and board()["first_pass"] == 0
 
+    def signals():
+        return board()["learners"][0]["slots"][-1]["coaching"]
+
+    assert signals()["communication"] == {"score": 0, "turn": 1}
+    assert signals()["resolution"] == {"score": 10, "turn": 3}
+    assert q.get("cohorts").json()[0]["learners"][0]["slots"][-1]["coaching"] == signals()
+
     def retry(_):
         return client().post(
             url, json=dict(body, previous=first), headers={"Idempotency-Key": uid()}
@@ -2332,18 +2339,24 @@ def test_v12_exam_and_appeal(monkeypatch):
     with ThreadPoolExecutor(2) as pool:
         calls = list(pool.map(retry, range(2)))
     assert sorted(t.status_code for t in calls) == [201, 409]
+    assert signals() is None  # Old result stays in history only.
     final = sit(next(t.json()["assignment_id"] for t in calls if t.status_code == 201))
+    assert signals() is None
     pid = approve(final, False)
+    assert signals() == {}
     result = board()
     assert result["graduated"] == 1 and result["first_pass"] == 0
     assert len(result["learners"][0]["slots"][-1]["history"]) == 2
     dispute(pid)
     assert board()["graduated"] == 0 and board()["average"] is None
+    assert signals() is None
     decide(final)
+    assert signals() == {}
     assert board()["graduated"] == 1
     withdraw("DEMO/QH/01", "P-11@1")
     assert board()["graduated"] == board()["exam_count"] == 0
     assert board()["learners"][0]["phase"] == "题目撤回"
+    assert signals() is None
 
 
 def test_v12_exam_pauses_when_prerequisite_disputed(monkeypatch):
@@ -2944,3 +2957,47 @@ def test_contested_report_paused_until_decision():
     assert final["count"] == 1 and final["recent"][0]["report_id"] == report
     assert final["stats"]["process"]["average"] == 15
     assert final["recent"][0]["scores"]["process"] == 15
+
+
+def test_coaching_suspends_exam_when_prerequisite_reopened(monkeypatch):
+    from app.domain import casebook
+
+    monkeypatch.setattr(casebook, "choose", lambda ref, history: 0)
+    q, c = client("U-02"), client()
+    group = post(q, "cohorts", PLAN)
+
+    def slots():
+        return c.get("cohorts").json()[0]["learners"][0]["slots"]
+
+    _, v = complete(c, NEW_LINES["R-31@1"], slots()[0]["aid"])
+    practice = approve(v, False)
+    exam = post(
+        c,
+        "cohorts/" + group["group_id"] + "/attempt",
+        dict(learner="U-01", slot=2, previous=""),
+    )
+    from app.domain import mentor
+
+    sid = start(c, exam["assignment_id"])
+    for _ in range(10):
+        with engine.connect() as db:
+            row = one(db, "SELECT status,state FROM drill WHERE id=%s", sid)
+        if row.status != "ACTIVE":
+            break
+        state = restore(row.state)
+        send(c, sid, state.rev, mentor.advise(state).sample)
+        assert worker.once()
+    assert row.status == "SCORING" and worker.once()
+    vid = next(r["review_id"] for r in q.get("reviews").json() if r["session_id"] == sid)
+    approve(vid, False, dict(communication=dict(turn=1, score=10)))
+    before = slots()[-1]["coaching"]
+    assert before["communication"] == {"turn": 1, "score": 10}
+    post(c, "reports/" + practice + "/appeal", dict(turn=2, reason="请复核核实步骤"))
+    assert all(slot["coaching"] is None for slot in slots())
+    assert slots()[-1]["history"][-1]["report_id"]
+    post(
+        q,
+        "reviews/" + v + "/publish",
+        dict(expected_review_rev=1, serious=False, reason="复核后保留原成绩", edits={}),
+    )
+    assert slots()[-1]["coaching"] == before
