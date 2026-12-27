@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-- 本次在 macOS、Python 3.11.3 下验证。使用普通用户，确保 `/tmp` 可写。依赖 `fcntl`、Unix 套接字和 `pgserver` 自带的数据库程序，Windows 原生环境不适用。Linux / WSL2 尚未单独验证。
+- 本次在 macOS、Python 3.11.3 下验证。使用普通用户，确保 `/tmp` 可写。依赖 `fcntl`、Unix 套接字和 `pgserver` 自带的数据库程序，Windows 原生环境不适用。Linux 容器验证见下文，WSL2 尚未单独验证。
 - 按首页创建环境后运行 `python -m scripts.showcase --open`。体验版在临时目录中初始化独立 PostgreSQL，使用合成话术通过应用接口和 Worker 预演。4 名学员、8 项必修中 7 项达标，3 人参加考核，其中 2 人已有确认成绩，分别为 100 和 70，均分 85。另 1 人待复核。签认与改分均由脚本模拟。页面重载保留同一进程内的操作，重启后重建。
 - 持久模式运行 `python -m scripts.serve --open`。若 8769 端口占用，可用 `COACH_PORT=8790 python -m scripts.serve --open`。数据库仅通过本机私有套接字访问。请从项目根目录启动，正常退出使用 Ctrl+C。
 - 持久模式可选阿里云百炼。在界面「设置」配置本人的密钥、地域和模型，或在启动前使用 `DASHSCOPE_API_KEY` 环境变量。默认模型 `deepseek-v4.1-flash`，按账户实际可用模型选择。可选 `BAILIAN_REGION`、`BAILIAN_WORKSPACE` 和 `BAILIAN_MODEL`。本地保存的设置优先。测试连接与模型请求可能计费，所需对话内容会传给服务商。只使用虚构数据。请勿提交环境变量、密钥、数据库、成绩导出或个人练习截图。
@@ -12,7 +12,9 @@
 
 ## Docker 演示
 
-`docker compose up --build --wait` 在本机 8783 端口启动离线体验版。容器从 Python 3.11 Bookworm 构建环境复制 Python 和依赖，使用 PostgreSQL 16 Bookworm 提供的数据库程序，无需安装宿主机版 pgserver。仅映射本机 HTTP 端口，未挂载宿主机数据或密钥。GET /health 检查服务和数据库读权限，不验证云端或后台进程。实测环境为 Docker Desktop、Linux ARM64 容器。GitHub 托管运行器尚未实测。
+`docker compose up --build --wait` 在本机 8783 端口启动离线体验版。容器从 Python 3.11 Bookworm 构建环境复制 Python 和依赖，使用 PostgreSQL 16 Bookworm 提供的数据库程序，无需安装宿主机版 pgserver。仅映射本机 HTTP 端口，未挂载宿主机数据或密钥。GET /health 检查服务和数据库读权限，不验证云端或后台进程。实测环境为 Docker Desktop、Linux ARM64 容器。
+
+项目根目录执行 `scripts/test-container.sh` 可在独立 Linux 容器复跑离线套件和体验班自检。脚本构建当前代码，使用 Git 跟踪的测试和文档作为只读输入。默认 postgres 用户启动临时数据库，不发布端口，退出后移除测试容器。新建的测试文件需先加入 Git 才会被复制。可用 `COMPOSE_PROJECT_NAME=coach-check scripts/test-container.sh` 隔离开发环境。GitHub Actions 的 Ubuntu 任务执行相同检查，macOS 任务另验原生依赖。
 
 ## v1.0 本机验证
 

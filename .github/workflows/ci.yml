@@ -29,5 +29,6 @@ jobs:
       - run: docker compose up --build --wait --wait-timeout 120
       - run: curl --fail http://127.0.0.1:8783/health
       - run: docker compose exec -T demo python -m scripts.regression
+      - run: scripts/test-container.sh
       - if: always()
         run: docker compose down --volumes
