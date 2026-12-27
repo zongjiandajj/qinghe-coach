@@ -189,7 +189,7 @@ async function home(actor) {
   const pending = rows.filter(
       (a) => a.status === "REVIEW_PENDING" || a.contested,
     ),
-    completed = rows.filter((a) => a.report_id);
+    completed = rows.filter((a) => a.report_id && !a.contested);
   const step = first?.report_id
     ? 3
     : first?.mode == "retrain"
@@ -753,7 +753,11 @@ const actions = {
   difficulty: (key) => setPreference("difficulty", key),
   library: shelf,
   category: openCategory,
-  insights: () => insights(),
+  async insights() {
+    const stamp = move();
+    await refresh();
+    if (stamp === route) insights();
+  },
   async practice(ref) {
     const response = await api("practice", { card_ref: ref });
     await refresh();

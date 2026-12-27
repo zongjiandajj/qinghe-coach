@@ -36,7 +36,7 @@ def results(c, scope, learner):
     records = many(
         c,
         """
-        SELECT p.id report_id,p.created,p.verdict,(p.body->>'total')::int total,
+        SELECT p.id report_id,p.contested,p.created,p.verdict,(p.body->>'total')::int total,
          (p.body->>'serious')::boolean serious,p.body->'items' items,
          p.body->'findings' findings,p.body->'growth' signed_outcome, d.reason reason_ended, a.card_ref,a.skill,a.growth_stage stage,
          a.growth_origin origin,a.growth_path path,
@@ -51,6 +51,9 @@ def results(c, scope, learner):
         scope,
         learner,
     )
+    # Split a single snapshot so a concurrent decision cannot appear in both lists.
+    pending_ids = [r["report_id"] for r in records if r["contested"]]
+    records = [r for r in records if not r["contested"]]
     for row in records:
         if not row["title"]:
             spec = casebook.BOOK.get(row["card_ref"])
@@ -59,7 +62,7 @@ def results(c, scope, learner):
         row["issues"] = issues(row)
         if row["stage"]:
             row["outcome"] = row["signed_outcome"] or outcome(row)
-    return records
+    return records, pending_ids
 
 
 def issues(row):
@@ -269,7 +272,7 @@ def pending(c, scope, learner):
 
 
 def plan(c, scope, learner):
-    records = results(c, scope, learner)
+    records, pending_ids = results(c, scope, learner)
     stats = diagnose(records)
     task = pending(c, scope, learner)
     key, stage, path, origin, why = choose_focus(records, stats)
@@ -323,6 +326,7 @@ def plan(c, scope, learner):
     ).hexdigest()[:24]
     result = dict(
         count=len(records),
+        pending_appeals=pending_ids,
         recent=[comparison(r) for r in records[:WINDOW]],
         stats=stats,
         passed_exams=sum(

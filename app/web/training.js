@@ -58,11 +58,12 @@ function insights(filter = "all") {
   const rows = db.assignments.filter(
     (r) => r.mode !== "retry" && (filter === "all" || r.learner === filter),
   );
-  const published = rows.filter((r) => r.report_id),
+  const disputed = rows.filter((r) => r.contested),
+    published = rows.filter((r) => r.report_id && !r.contested && r.status === "PUBLISHED"),
     passed = published.filter((r) => r.verdict === "pass");
   const count = published.length;
   const totals = [
-    ["已发布报告", count],
+    ["有效报告", count],
     ["通过场次", passed.length],
     ["需复训场次", published.filter((r) => r.verdict === "retrain").length],
     [
@@ -90,7 +91,8 @@ function insights(filter = "all") {
      return `<div class="split"><b>${E(g.name)}</b><small>${r.filter((x) => x.verdict === "pass").length} / ${r.length}</small></div>`;
    })
    .join("")}</div></section></div>
- <section class="list panel"><div class="split"><h2>已发布报告</h2>${btn("growth", "按能力安排训练 →", "plain", filter === "all" ? "" : filter)}</div>${records(published)}</section>`;
+ ${disputed.length ? `<section class="list panel paused-reports"><h2>申诉待复核 · ${disputed.length} 份</h2><p>下列原分仅供核对，复核前不计入通过、复训、弱项和场景覆盖。</p>${records(disputed)}</section>` : ""}
+ <section class="list panel"><div class="split"><h2>有效报告</h2>${btn("growth", "按能力安排训练 →", "plain", filter === "all" ? "" : filter)}</div>${records(published)}</section>`;
   if ($("#who")) $("#who").onchange = (e) => insights(e.target.value);
 }
 function coaching(d) {

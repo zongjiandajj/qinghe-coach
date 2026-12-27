@@ -8,6 +8,8 @@ Python 3.11 · FastAPI · LangGraph · PostgreSQL 16 · SQLAlchemy 2 · 原生 J
 
 ![多会话接待，学员同时处理两位模拟买家，另一位等待接入](docs/reception.png)
 
+[申诉中的成绩如何处理](docs/architecture.md#申诉中的成绩如何处理) · 查看原报告，核对成长均分和班组表现怎样随复核结果变化。
+
 ### 三分钟体验一班客服
 
 1. 启动下方的 Docker 演示，打开[多会话接待](http://127.0.0.1:8783/#floor)。在主管界面时先切换成学员。选择入门，点「生成并开始接待」。

@@ -174,6 +174,13 @@ async function growthPage(id) {
        )}</select>`
      : btn("insights", "查看全部表现 →", "plain")
  }</div>
+ ${d.pending_appeals.length ? `<section class="panel paused-reports">
+   <h2>${d.pending_appeals.length} 份申诉待复核</h2>
+   <p>以下原报告暂不计入能力均分、弱项和考核通过次数。复核完成后，按最终结果重新统计。</p>
+   ${d.pending_appeals.map((id, i) => {
+     const row = db.assignments.find(r => r.report_id === id);
+     return btn("report", (row ? title(row) : "报告 " + (i + 1)) + " · 查看原报告 →", "plain", id);
+   }).join("")}</section>` : ""}
  <div class="growth-lead">${routeCard(d)}${explainPlan(d)}</div>${skillTable(d)}${growthLog(d)}</div>`;
   compareGrowth(d);
   if ($("#growth-person"))

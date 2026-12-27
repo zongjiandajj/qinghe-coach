@@ -2901,3 +2901,46 @@ def test_quality_transition_cells_reconcile_with_sample_ids_and_scene():
                     table["wrong"] + table["regressed"]
                     == summary["b"]["miss"]["count"] + summary["b"]["alarm"]["count"]
                 )
+
+
+def test_contested_report_paused_until_decision():
+    student, coach = client(), client("U-02")
+    _, review = complete(student)
+    report = approve(review)
+    original = progress_view(student)
+    assert original["count"] == 1
+    post(
+        student,
+        "reports/" + report + "/appeal",
+        dict(turn=2, reason="请核实流程分的依据"),
+    )
+    paused = progress_view(student)
+    assert paused["count"] == 0
+    assert paused["recent"] == paused["history"] == []
+    assert paused["plan"]["evidence"] is None
+    assert paused["pending_appeals"] == [report]
+    assert all(x["average"] is None for x in paused["stats"].values())
+    assert progress_view(coach, "U-01")["pending_appeals"] == [report]
+    assert progress_view(client("U-03"))["pending_appeals"] == []
+    assert student.get("reports/" + report).json()["appeal"]["pending"]
+    post(
+        student,
+        "growth/start",
+        dict(learner_id="U-01", version=original["plan"]["version"]),
+        code=409,
+    )
+    post(
+        coach,
+        "reviews/" + review + "/publish",
+        dict(
+            expected_review_rev=1,
+            serious=True,
+            reason="二次确认第 2 轮的流程操作。",
+            edits=dict(process=dict(score=15, turn=2)),
+        ),
+    )
+    final = progress_view(student)
+    assert final["pending_appeals"] == []
+    assert final["count"] == 1 and final["recent"][0]["report_id"] == report
+    assert final["stats"]["process"]["average"] == 15
+    assert final["recent"][0]["scores"]["process"] == 15

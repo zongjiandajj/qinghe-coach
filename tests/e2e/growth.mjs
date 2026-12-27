@@ -185,6 +185,34 @@ try {
   await seen("两场原话对照");
   await p.locator(".mark-cell").first().click();
   await seen("主管签认");
+  await act("askCheck");
+  await p.fill("#appeal-text", "请复核这一轮的沟通得分");
+  await act("submitCheck");
+  await seen("已申请 · 待主管复核");
+  await act("growth");
+  await seen("1 份申诉待复核");
+  await seen("3 份有效报告");
+  assert.equal(await p.locator(".mark-cell").count(), 15);
+  await shot("paused");
+  await mobile("paused-mobile");
+  await p.locator(".paused-reports button").click();
+  await seen("已申请 · 待主管复核");
+  await act("home");
+  await act("insights");
+  await seen("申诉待复核 · 1 份");
+  assert.deepEqual(await p.locator(".stats h2").allTextContents().then(a => [a[0],a[3]]), ["3","1"]);
+  await p.locator(".paused-reports button").first().click();
+  await seen("已申请 · 待主管复核");
+  await act("switchAppeal");
+  await seen("学员申请复核");
+  await p.fill("#reason", "逐句核实后确认原评分依据充分，维持沟通分。");
+  await act("publish");
+  await seen("申诉复核结果");
+  await act("home");
+  await act("growth");
+  await seen("4 份有效报告");
+  assert.equal(await p.locator(".paused-reports").count(),0);
+  assert.equal(await p.locator(".mark-cell").count(),20);
   assert.deepEqual(errors, []);
   console.log(
     "PASS reduced cues, independent assessment, challenge, sign-off, history and exam outcome",

@@ -125,3 +125,11 @@ python -m scripts.test_all -k 'fourth_lease or mixed_failures or exhausted_shift
 [查看两页冲突截图](recovered-draft.png) · [查看浏览器复验](../tests/e2e/recovery.mjs)
 
 运行 `python -m scripts.test_browser --recovery`。测试使用真实本地接口、独立 PostgreSQL 和两个 Chrome 页面。在浏览器分别模拟收到 202 后丢包和请求未送达，核对轮次、草稿内容、窄屏布局和重试键。未进行真实网络断电测试。
+
+## 申诉中的成绩如何处理
+
+一份报告发起申诉后，学员仍能查看原话和原分。该报告在能力成长中暂时移出有效成绩，原本排在最近五场以外的有效成绩可以补进统计窗口。个人和班组表现页将它单列为待复核，不计入通过、复训、场景覆盖或弱项次数。错题重练仍然单独记录。
+
+- current_report 用同一报告 ID 表示原始成绩和复核后的有效成绩。成长服务从同一次查询拆出 pending_appeals 和可计分记录，避免原分与复核分被重复统计。申诉中的 ID 只供打开原报告。
+- 复核完成后，再进成长页按最终结论重算。既有任务的替换规则不变，已经开始的下一场保留。[成长服务](../app/services/growth.py) · [复核发布](../app/services/grading.py)
+- [本机浏览器验收](../tests/e2e/growth.mjs)从 4 份有效成绩开始，提交一份申诉后为 3 份，五项能力共 15 个分数格。点进原报告，切换主管处理后恢复 4 份。[手机端实测](growth-appeal.png)
