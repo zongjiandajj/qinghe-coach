@@ -254,7 +254,7 @@ function lines(s) {
   const buyer = (text, calls = [], opening = false) =>
     `<div class="line customer">${portrait(s.persona || "random")}<small>买家${opening ? "　·　开场" : ""}${calls.some((x) => x.fallback) ? "　·　使用备用话术" : ""}</small><p>${E(text)}</p></div>`;
   const pending = s.pending && s.status === "ACTIVE";
-  const draft = pending ? sessionStorage.getItem(draftKey(s)) : "";
+  const draft = pending ? s.pending_text : "";
   return `<div class="log" role="log">${buyer(s.opening, s.opening_usage, true)}${s.history.map((t) => `<div class="line me" id="r${t.turn}"><small>客服　·　R${t.turn}</small><p>${E(t.text)}</p></div>${t.reply ? buyer(t.reply, t.usage) : ""}`).join("")}
  ${s.reason === "resolved" && s.desk && !s.desk.receipt ? '<small class="shift-note">本场已解答咨询，无需登记工单。</small>' : ""}
  ${pending ? `${draft ? `<div class="line me"><small>客服　·　已发送</small><p>${E(draft)}</p></div>` : ""}<div class="line customer">${portrait(s.persona || "random")}<small role="status">买家正在输入<span class="dots">…</span></small></div>` : ""}</div>`;
@@ -365,7 +365,48 @@ async function openTask(aid) {
 function draftKey(s) {
   return "draft-" + s.session_id + "-" + s.rev;
 }
+// A local draft is not proof of delivery. Match it with committed turns only.
+function recoveredDrafts(s) {
+  if (coach()) return [];
+  const unsent = [];
+  for (const h of s.history) {
+    const key = draftKey({ ...s, rev: h.turn - 1 });
+    const text = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key + "-request");
+    if (text && text !== h.text && s.status === "ACTIVE")
+      unsent.push({ key, turn: h.turn, text });
+    else sessionStorage.removeItem(key);
+  }
+  return unsent;
+}
+function bindRecovered(s, drafts) {
+  const input = $("#text");
+  for (const item of drafts) {
+    const card = document.createElement("details");
+    card.className = "unsent-draft";
+    card.innerHTML = `<summary>R${item.turn} 另有已发送的回复，查看本页未发送草稿</summary>
+      <p>${E(item.text)}</p><div class="row wrap">
+      <button type="button">放入输入框</button><button type="button">丢弃草稿</button></div>`;
+    function discard() {
+      sessionStorage.removeItem(item.key);
+      card.remove();
+    }
+    const [restore, remove] = card.querySelectorAll("button");
+    remove.onclick = discard;
+    restore.onclick = () => {
+      if (input.disabled || active !== s) return;
+      if (input.value && input.value !== item.text)
+        return notify("输入框已有内容，请先保留或清空当前回复。");
+      input.value = item.text;
+      input.dispatchEvent(new Event("input"));
+      discard();
+      input.focus();
+    };
+    input.before(card);
+  }
+}
 function renderChat(s, n) {
+  const unsent = recoveredDrafts(s);
   stopWatching();
   active = s;
   const paused = s.progress?.paused && !coach();
@@ -434,6 +475,7 @@ function renderChat(s, n) {
   $(".log").scrollTo({ top: $(".log").scrollHeight, behavior: "instant" });
   if (editable) {
     $("#text").value = sessionStorage.getItem(draftKey(s)) || "";
+    bindRecovered(s, unsent);
     $("#text").oninput = (e) =>
       sessionStorage.setItem(draftKey(s), e.target.value);
     if ($(".hints"))
@@ -455,7 +497,6 @@ function poll(s, n) {
     try {
       const next = await api("sessions/" + s.session_id);
       if (n !== route) return;
-      if (next.rev > s.rev) sessionStorage.removeItem(draftKey(s));
       if (
         next.status === s.status &&
         next.rev === s.rev &&
@@ -489,14 +530,22 @@ async function send() {
   $("#text").disabled = true;
   try {
     sessionStorage.setItem(draftKey(s), text);
-    await api(
-      "sessions/" + s.session_id + "/turns",
-      { text, expected_rev: s.rev },
-      token,
-    );
+    let uncertain;
+    try {
+      await api(
+        "sessions/" + s.session_id + "/turns",
+        { text, expected_rev: s.rev },
+        token,
+      );
+    } catch (e) {
+      if (e.code && !["TURN_PENDING", "STALE_REV"].includes(e.code)) throw e;
+      // Lost response or another tab won the revision. Never POST automatically.
+      uncertain = e;
+    }
     const fresh = await api("sessions/" + s.session_id);
+    if (uncertain && fresh.rev === s.rev && !fresh.pending && fresh.status === "ACTIVE")
+      throw uncertain; // Retain the draft and its original idempotency key.
     sessionStorage.removeItem(key);
-    if (fresh.rev > s.rev) sessionStorage.removeItem(draftKey(s));
     if (fresh.status === "PUBLISHED" && route === n) {
       await refresh();
       if (route === n) await openTask(s.assignment_id);

@@ -41,7 +41,9 @@ with tempfile.TemporaryDirectory(prefix="test-ui-", dir=folder) as tmp:
                 root
                 / "tests/e2e"
                 / (
-                    "release.mjs"
+                    "recovery.mjs"
+                    if "--recovery" in sys.argv
+                    else "release.mjs"
                     if "--release" in sys.argv
                     else "monitor.mjs"
                     if "--monitor" in sys.argv

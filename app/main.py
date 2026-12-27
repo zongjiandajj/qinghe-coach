@@ -383,7 +383,17 @@ def access(c, u, field, id, lock=False):
 
 
 def session_view(c, u, a):
-    d = one(c, "SELECT * FROM drill WHERE assignment=%s", a.id)
+    # One snapshot of both records, including when a second tab submits a turn.
+    d = one(
+        c,
+        """SELECT d.*, op.body->>'text' pending_text FROM drill d
+        LEFT JOIN operation op ON op.id=d.pending AND op.actor=%s
+          AND op.resource=d.id AND op.kind='turn' AND op.status='pending'
+          AND op.base_rev=d.rev AND d.status='ACTIVE'
+        WHERE d.assignment=%s""",
+        u.id,
+        a.id,
+    )
     turns = many(
         c, "SELECT body FROM turn WHERE drill=%s AND seq<=%s ORDER BY seq", d.id, d.rev
     )
@@ -504,6 +514,7 @@ def session_view(c, u, a):
         or (d.status == "REVIEW_PENDING" and u.role == "coach")
         else [],
         pending=d.pending if u.id == a.learner else None,
+        pending_text=d.pending_text if u.id == a.learner else None,
         history=[
             {k: t["body"][k] for k in ("turn", "text", "reply", "usage")} for t in turns
         ],

@@ -2827,3 +2827,41 @@ def test_filter_model_does_not_count_another_models_failure():
     second = manager.get(url + "second").json()
     assert second["summary"]["failed"] == second["summary"]["fallback"] == 1
     assert len(manager.get("observations/" + trace).json()[0]["data"]["calls"]) == 2
+
+
+def test_learner_pending_text_uses_the_accepted_request_only():
+    learner, supervisor = client(), client("U-02")
+    sid = start(learner)
+    path = "sessions/" + sid
+    assert learner.get(path).json()["pending_text"] is None
+    accepted = send(learner, sid, 0, A[0], "original")
+    assert send(learner, sid, 0, "另一个窗口草稿", "other", 409)["detail"] == "TURN_PENDING"
+    pending = learner.get(path).json()
+    assert pending["pending"] == accepted["operation_id"]
+    assert pending["pending_text"] == A[0]
+    assert pending["rev"] == 0 and not pending["history"]
+    assert "另一个窗口草稿" not in str(pending)
+    owner_view = supervisor.get(path).raise_for_status().json()
+    assert owner_view["pending"] is owner_view["pending_text"] is None
+    assert A[0] not in str(owner_view)
+    assert client("U-09").get(path).status_code in (403, 404)
+    job = worker.claim()
+    assert learner.get(path).json()["pending_text"] == A[0]
+    assert worker.finalize(job, worker.compute(job))
+    committed = learner.get(path).json()
+    assert committed["pending"] is committed["pending_text"] is None
+    assert committed["history"][0]["text"] == A[0]
+    assert send(learner, sid, 0, A[0], "original", 200)["turn_no"] == 1
+    assert not worker.once()
+
+
+def test_pending_message_disappears_when_job_exhausts_retries():
+    learner = client()
+    sid = start(learner)
+    send(learner, sid, 0, "目前尚未发送给买家的临时信息")
+    for _ in range(worker.MAX_ATTEMPTS):
+        worker.recover(worker.claim())
+    current = learner.get("sessions/" + sid).json()
+    assert current["status"] == "HELD"
+    assert current["pending"] is current["pending_text"] is None
+    assert "临时信息" not in str(current)
