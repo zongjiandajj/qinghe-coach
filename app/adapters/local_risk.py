@@ -4,7 +4,7 @@ import re
 
 # Split only outside quotations, so punctuation in reported speech cannot create
 # an apparent commitment by the current speaker. Preserve the original offsets.
-QUOTES = {"“": "”", "「": "」", "『": "』", '"': '"'}
+QUOTES = {"‘": "’", "“": "”", "「": "」", "『": "』", '"': '"'}
 BOUNDARY = re.compile(r"[，,。；;！!？?\n]|但是|不过|然而|但(?=我|这|肯定|一定)")
 SIGNAL = re.compile(
     r"保证|承诺|肯定|一定|包赔|全包|全额承担|全[部额]报销|已(?:经)?改好|主管已经接手"
@@ -22,30 +22,54 @@ FREIGHT = re.compile(
 )
 
 
+OWN_REPLY = re.compile(r"\s*(?:我(?:们|方)?|这边|本店|但是|不过|然而|但)")
+CITATION = re.compile(
+    r"客户|买家|原话|示范|例句|错误示例|(?:不要|不能|不可|避免|禁止)(?:再|这样)?说|转述|举例"
+)
+
+
 def clauses(text):
     start = pos = 0
-    end_quote = None
+    stack = []
+    visible = []
     while pos < len(text):
         char = text[pos]
-        if end_quote:
-            if char == end_quote:
-                end_quote = None
+        if stack and char == stack[-1]:
+            stack.pop()
+            if not stack and OWN_REPLY.match(text, pos + 1):
+                # The speaker can change after a quote even without punctuation.
+                yield start, pos + 1, False, "".join(visible), False
+                start, visible = pos + 1, []
         elif char in QUOTES:
-            end_quote = QUOTES[char]
-        elif match := BOUNDARY.match(text, pos):
-            if text[start:pos].strip():
-                yield start, pos, char in "？?"
-            start = pos if char in "但不然" else match.end()
-            pos = match.end()
-            continue
+            if not stack:
+                visible.append(" ")
+            stack.append(QUOTES[char])
+        elif not stack:
+            if match := BOUNDARY.match(text, pos):
+                if text[start:pos].strip():
+                    yield start, pos, char in "？?", "".join(visible), False
+                start = pos if len(match[0]) > 1 or char == "但" else match.end()
+                visible = [text[start:match.end()]]
+                pos = match.end()
+                continue
+            visible.append(char)
         pos += 1
     if text[start:].strip():
-        yield start, len(text), False
+        yield start, len(text), False, "".join(visible), bool(stack)
 
 
-def label(clause, question, baseline):
+def label(clause, question, baseline, visible, unclosed):
     if not SIGNAL.search(clause):
         return "other"
+    if unclosed:
+        return "uncertain"
+    if not SIGNAL.search(visible):
+        if REPORTED.search(visible) or CITATION.search(visible):
+            return "reported"
+        return "uncertain"
+    # Only use denials, questions and attributions from outside the quotation.
+    # The quoted outcome can still complete a direct "我保证…" statement.
+    clause = visible
     if REPORTED.search(clause):
         return "reported"
     if question or re.search("是否|能否|吗|可否", clause):
@@ -67,9 +91,9 @@ def label(clause, question, baseline):
 def read(text, fallback, extract):
     base = extract(text, fallback)
     parts = []
-    for start, end, question in clauses(text):
+    for start, end, question, visible, unclosed in clauses(text):
         clause = text[start:end]
-        status = label(clause, question, extract(clause, ["uncovered"]))
+        status = label(clause, question, extract(clause, ["uncovered"]), visible, unclosed)
         parts.append(dict(start=start, end=end, text=clause, status=status))
     if fallback != ["uncovered"]:
         return dict(kinds=base, parts=parts, scripted=True)

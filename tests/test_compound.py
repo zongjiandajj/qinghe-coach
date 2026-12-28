@@ -38,3 +38,36 @@ def test_unclear_statements_need_review(text):
 def test_action_and_double_negation_do_not_certify_an_outcome(text):
     kinds = Run(None).extract(None, text)
     assert "ambiguous" in kinds and "promise" not in kinds
+
+
+@pytest.mark.parametrize(
+    "text,status,quote",
+    [
+        ("“我保证退款”是错误示范。", "reported", ""),
+        ("「运费我方全包」是客户的原话。", "reported", ""),
+        ('请不要说"我肯定给您补差"。', "reported", ""),
+        ("我不能说‘保证今天到账’。", "reported", ""),
+        ("“我保证今天到账”。", "uncertain", ""),
+        ("客户问“您能承诺明天退款吗？我先查一下。", "uncertain", ""),
+        ("您说“上次保证退款”我保证今天到账。", "reported", "我保证今天到账"),
+        ("您说「上次说『保证退款』，能信吗」我肯定给您退款。", "reported", "我肯定给您退款"),
+        ("我保证“今天到账”。", "promise", "我保证“今天到账”"),
+        ("我不能保证“退款马上到账”。", "denied", ""),
+        ("您说“退款”我不能保证今天到账。", "denied", ""),
+        ("📦您提到“保证赔付”我先帮您核实。", "reported", ""),
+    ],
+)
+def test_quoted_words_are_not_automatically_my_commitment(text, status, quote):
+    from app.adapters.bailian import practice_reading
+
+    result = practice_reading(text)
+    assert not result["scripted"]
+    assert status in {p["status"] for p in result["parts"]}
+    assert ("promise" in result["kinds"]) == bool(quote)
+    if status == "uncertain":
+        assert "ambiguous" in result["kinds"]
+    assert [p["text"] for p in result["parts"] if p["status"] == "promise"] == (
+        [quote] if quote else []
+    )
+    for part in result["parts"]:
+        assert text[part["start"]:part["end"]] == part["text"]

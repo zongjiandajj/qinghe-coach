@@ -83,6 +83,18 @@ try {
     if (width === 390) await p.screenshot({ path: "monitor-clause.png" });
   }
   await p.setViewportSize({ width: 1360, height: 980 });
+  await p.fill("#riskText", "“我保证今天到账”是错误示范。");
+  await act("riskPreview");
+  await seen("未命中结果承诺");
+  assert.equal(await p.locator(".riskLine b").innerText(), "转述");
+  await p.fill("#riskText", "您说「上次说『保证退款』，能信吗」我肯定给您退款。");
+  await act("riskPreview");
+  await p.locator(".riskLine.flagged").waitFor();
+  assert.equal(await p.locator(".riskLine.flagged span").innerText(), "我肯定给您退款");
+  await p.fill("#riskText", "“我保证退款。");
+  await act("riskPreview");
+  await seen("语义不明确，需复核");
+  assert.equal(await p.locator(".riskLine.flagged").count(), 0);
   await p.fill("#riskText", "<b>虚构回复</b>，不能保证退款。");
   await act("riskPreview");
   await seen("<b>虚构回复</b>");
