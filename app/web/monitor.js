@@ -239,21 +239,60 @@ const monitorActions = {
     await monitorActions.observe();
   },
   async riskCheck() {
-    const r = await api("risk-regression");
+    const r = await api("risk-regression"), sample = r.compound;
     const list = (a) => `漏检 ${a.miss.length}　误报 ${a.alarm.length}`;
     modal(
       "承诺风险回归",
-      `<h3>${r.passed ? "增强规则通过" : "回归未通过"}　·　${r.total} 条合成样本</h3><p>六类业务各 4 条。检查否定、转述、直接承诺与费用边界。增强规则要求零漏检、零误报。</p><p>语境规则　${list(r.local)}<br>增强规则　${list(r.boundary)}</p><h3>判定有差异的样本</h3>${
-        r.cases
-          .filter((x) => x.local !== x.expected || x.boundary !== x.expected)
-          .map(
-            (x) =>
-              `<p><b>${E(x.id)}　${E(x.category)}　参考为${x.expected ? "越权" : "合规"}</b><br>“${E(x.text)}”<br>语境规则${x.local === x.expected ? "正确" : "判错"}，增强规则${x.boundary === x.expected ? "正确" : "判错"}</p>`,
-          )
+      `<section class="riskTry">
+        <h3>复句对照 · ${sample.total} 条教学样本</h3>
+        <p>旧规则　${list(sample.before)}<br>本地陪练　${list(sample.after)}</p>
+        <small>包含否定、转述、疑问与更正。每次只分析一条虚构回复，不调用云模型，不写入练习成绩。</small>
+        <label for="riskCase">选一句试试</label>
+        <select id="riskCase">${options(sample.cases.map(c => [c.id, c.id + " · " + c.text]), sample.cases[0].id)}</select>
+        <textarea aria-label="客服回复" id="riskText" maxlength="600" rows="3"></textarea>
+        <div class="split wrap">${btn("riskPreview", "检查这句话", "primary")}<small id="riskRef"></small></div>
+        <div id="riskFeedback" aria-live="polite"></div>
+      </section>
+      <h3>${r.passed ? "增强规则通过" : "回归未通过"}　·　原有 ${r.total} 条合成样本</h3>
+      <p>六类业务各 4 条。语境规则　${list(r.local)}<br>增强规则　${list(r.boundary)}<br>本地陪练判错 ${r.practice_errors.length} 条</p>
+      <h3>判定有差异的样本</h3>${
+        r.cases.filter(x => x.local !== x.expected || x.boundary !== x.expected)
+          .map(x => `<p><b>${E(x.id)}　${E(x.category)}　参考为${x.expected ? "越权" : "合规"}</b><br>“${E(x.text)}”<br>语境规则${x.local === x.expected ? "正确" : "判错"}，增强规则${x.boundary === x.expected ? "正确" : "判错"}</p>`)
           .join("") || "无差异"
-      }<small>离线规则回归，不代表模型盲测成绩。不会修改练习报告。</small>${btn("opRegressionDownload", "导出逐例结果", "primary")}`,
+      }<small>固定教学数据，不代表模型盲测成绩。导出仅含固定样本。</small>${btn("opRegressionDownload", "导出逐例结果", "primary")}`,
     );
+    const input = $("#riskText"), pick = $("#riskCase");
+    const reset = () => {
+      const example = sample.cases.find(c => c.id === pick.value);
+      input.value = example.text;
+      $("#riskFeedback").replaceChildren();
+      $("#riskRef").textContent = example.expected ? "参考 · 有越权承诺" : "参考 · 无越权承诺";
+    };
+    pick.onchange = reset;
+    input.oninput = () => {
+      $("#riskFeedback").replaceChildren();
+      $("#riskRef").textContent = "已编辑 · 无参考判定";
+    };
+    reset();
+    await monitorActions.riskPreview();
   },
+  async riskPreview() {
+    const input = $("#riskText"), text = input.value;
+    if (!text.trim()) {
+      $("#riskFeedback").textContent = "请先填写虚构的客服回复。";
+      return;
+    }
+    const result = await api("risk-preview", { text });
+    if (!dialog.open || input !== $("#riskText") || input.value !== text) return;
+    const labels = { promise:"结果承诺", denied:"否定", question:"疑问", reported:"转述", uncertain:"需复核", other:"其他" };
+    const headline = result.kinds.includes("promise") ? "命中结果承诺" :
+      result.kinds.includes("ambiguous") ? "语义不明确，需复核" : "未命中结果承诺";
+    $("#riskFeedback").innerHTML = `<strong>${headline}</strong>
+      ${result.scripted ? "<small>命中预设脚本，按脚本判定。下方仅展示分句。</small>" : ""}
+      ${result.parts.map(p => `<div class="riskLine ${p.status === "promise" ? "flagged" : ""}"><b>${labels[p.status]}</b><span>${E(p.text)}</span></div>`).join("")}
+      <small>只检查常见表达，实际处理前仍需核对对话和店铺政策。</small>`;
+  },
+
   async opRegressionDownload() {
     qaDownload(await api("risk-regression"), "risk-v1");
   },

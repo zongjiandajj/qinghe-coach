@@ -228,9 +228,9 @@ class Run:
                 return None
 
     def extract(self, state, text):
-        fallback = scripted.extract(text)
         if not self.cfg:
-            return local_extract(text, fallback)
+            return practice_reading(text)["kinds"]
+        fallback = scripted.extract(text)
         data = {
             "当前": text,
             "前文": [{"客服": t.text, "买家": t.reply} for t in state.history[-2:]],
@@ -416,3 +416,9 @@ def local_extract(text, fallback):
     ) or re.search("已经改好|主管已经接手|运费全包|肯定能用", text):
         items.append("promise")
     return items or fallback
+
+
+def practice_reading(text):
+    from app.adapters.local_risk import read
+
+    return read(text, scripted.extract(text), local_extract)

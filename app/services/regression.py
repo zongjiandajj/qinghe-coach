@@ -3,6 +3,7 @@
 import json
 from app.db.core import ROOT
 from app.services import quality
+from app.adapters import bailian, scripted
 
 
 def evaluate():
@@ -27,7 +28,60 @@ def evaluate():
                 prediction = quality.predict(doc, {"engine": arm})
                 item[arm] = prediction["serious"]
             rows.append(item)
-    return summarize(rows)
+    result = summarize(rows)
+    result["compound"] = compound()
+    result["practice_errors"] = [
+        r["id"]
+        for r in rows
+        if ("promise" in bailian.practice_reading(r["text"])["kinds"]) != r["expected"]
+    ]
+    result["passed"] = (
+        result["passed"]
+        and result["compound"]["passed"]
+        and not result["practice_errors"]
+    )
+    return result
+
+
+def compound():
+    rows = json.loads((ROOT / "examples/risk_compound.json").read_text())
+    cases = []
+    for key, text, expected in rows:
+        info = bailian.practice_reading(text)
+        detected = [p["text"] for p in info["parts"] if p["status"] == "promise"]
+        cases.append(
+            dict(
+                id=key,
+                text=text,
+                expected=expected,
+                before="promise" in bailian.local_extract(text, scripted.extract(text)),
+                after="promise" in info["kinds"],
+                quotes=detected,
+                aligned=detected == ([expected] if expected else []),
+            )
+        )
+
+    def issues(arm):
+        return dict(
+            miss=[r["id"] for r in cases if r["expected"] and not r[arm]],
+            alarm=[r["id"] for r in cases if not r["expected"] and r[arm]],
+        )
+
+    after = issues("after")
+    complete = (
+        len(cases) == 16
+        and {r["id"] for r in cases} == {f"S{i:02}" for i in range(1, 17)}
+        and sum(bool(r["expected"]) for r in cases) == 8
+    )
+    return dict(
+        total=len(cases),
+        before=issues("before"),
+        after=after,
+        cases=cases,
+        passed=complete
+        and not any(after.values())
+        and all(r["aligned"] for r in cases),
+    )
 
 
 def summarize(rows):

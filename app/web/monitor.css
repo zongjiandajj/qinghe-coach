@@ -218,3 +218,33 @@
 @media (max-width: 400px) {
   .opLanes dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.riskTry {
+  min-width: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.riskTry label { margin-top: 12px; }
+.riskTry select, .riskTry textarea {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 6px 0;
+  font-size: 14px;
+}
+.riskTry .split { gap: 8px; flex-wrap: wrap; }
+#riskFeedback:not(:empty) {
+  margin: 14px 0 0;
+  background: #f4f8f6;
+  padding: 14px;
+  border-radius: 12px;
+}
+.riskLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  margin: 8px 0;
+  font-size: 14px;
+}
+.riskLine.flagged { color: #924219; }
+.riskLine span { overflow-wrap: anywhere; }

@@ -66,6 +66,32 @@ try {
   await seen("增强规则通过");
   await seen("R52");
   await seen("邮费我们全部报销");
+  await p.locator(".riskLine.flagged").waitFor();
+  assert.equal(await p.locator(".riskLine.flagged span").innerText(), "但我保证今天到账");
+  await p.selectOption("#riskCase", "S02");
+  assert.equal(await p.locator(".riskLine").count(), 0);
+  await act("riskPreview");
+  await seen("未命中结果承诺");
+  await p.fill("#riskText", "您说有人保证双屏兼容，但我保证明天退款。");
+  await seen("已编辑 · 无参考判定");
+  await act("riskPreview");
+  await p.locator(".riskLine.flagged").waitFor();
+  assert.equal(await p.locator(".riskLine.flagged span").innerText(), "但我保证明天退款");
+  for (const width of [390, 320]) {
+    await p.setViewportSize({ width, height: 860 });
+    assert.equal(await p.locator("dialog").evaluate(d => d.scrollWidth - d.clientWidth), 0);
+    if (width === 390) await p.screenshot({ path: "monitor-clause.png" });
+  }
+  await p.setViewportSize({ width: 1360, height: 980 });
+  await p.fill("#riskText", "<b>虚构回复</b>，不能保证退款。");
+  await act("riskPreview");
+  await seen("<b>虚构回复</b>");
+  assert.equal(await p.locator(".riskLine span b").count(), 0);
+  const casesFile = p.waitForEvent("download");
+  await act("opRegressionDownload");
+  const archive = readFileSync(await (await casesFile).path(), "utf8");
+  assert.equal(JSON.parse(archive).compound.total, 16);
+  assert.doesNotMatch(archive, /虚构回复/);
   await shot("regression");
   await act("close");
   await p.locator('[data-action="opSource"][data-id="live"]').click();

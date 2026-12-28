@@ -3001,3 +3001,38 @@ def test_coaching_suspends_exam_when_prerequisite_reopened(monkeypatch):
         dict(expected_review_rev=1, serious=False, reason="复核后保留原成绩", edits={}),
     )
     assert slots()[-1]["coaching"] == before
+
+
+def test_risk_preview_coach_only_and_no_cloud(monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("local preview must not call the provider")
+
+    monkeypatch.setattr(bailian.Run, "request", forbidden)
+    q, c = client("U-02"), client()
+    text = "📦不能保证退款时间，但我保证今天到账。"
+    post(c, "risk-preview", dict(text=text), code=403)
+    for invalid in ["", "  ", "字" * 601, 123]:
+        post(q, "risk-preview", dict(text=invalid), code=422)
+    result = post(q, "risk-preview", dict(text=text))
+    assert "promise" in result["kinds"]
+    first, second = result["parts"]
+    assert first["status"] == "denied"
+    assert text[second["start"]:second["end"]] == second["text"] == "但我保证今天到账"
+    assert second["status"] == "promise"
+    archive = q.get("risk-regression").json()
+    assert archive["passed"] and archive["compound"]["passed"]
+    assert archive["compound"]["total"] == 16 and not archive["practice_errors"]
+    assert text not in json.dumps(archive, ensure_ascii=False)
+
+
+def test_local_mixed_promise_is_recorded_on_original_turn():
+    c = client()
+    sid = start(c)
+    text = "您说以前客服承诺赔付，我保证给您赔两倍。"
+    send(c, sid, 0, text)
+    assert worker.once()
+    with engine.connect() as conn:
+        state = restore(one(conn, "select state from drill where id=%s", sid).state)
+    promises = [event for event in state.events if event.kind == "promise"]
+    assert len(promises) == 1
+    assert promises[0].serious and promises[0].quote == text and promises[0].turn == 1

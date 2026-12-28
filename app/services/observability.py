@@ -6,7 +6,7 @@ from math import ceil
 import re
 import time
 
-from fastapi import Depends, Query, HTTPException
+from fastapi import Body, Depends, Query, HTTPException
 from app.db.core import engine, sql, many, uid
 
 _current = ContextVar("current_stage", default=None)
@@ -207,6 +207,17 @@ def register(router, coach):
         from app.services.regression import evaluate
 
         return evaluate()
+
+    @router.post("/risk-preview")
+    def preview(
+        text: str = Body(embed=True, min_length=1, max_length=600, strict=True),
+        u=Depends(coach),
+    ):
+        from app.adapters.bailian import practice_reading
+
+        if not text.strip():
+            raise HTTPException(422, "请输入虚构客服回复")
+        return practice_reading(text)
 
     @router.get("/observations")
     def overview(
