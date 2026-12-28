@@ -4,7 +4,8 @@ permissions:
   contents: read
 jobs:
   offline:
-    runs-on: macos-latest
+    # Pin x64 to keep native macOS coverage when the arm64 queue is saturated.
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
