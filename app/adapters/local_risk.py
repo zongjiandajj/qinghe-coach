@@ -22,6 +22,15 @@ FREIGHT = re.compile(
 )
 
 
+# Do not turn a promise to *check* something into a guarantee of its outcome.
+PROCESS = re.compile(
+    r"(?:保证|承诺|一定|肯定)(?:会|先|立即|马上|今天|尽快|帮您|给您|为您|替您|协助您?){0,4}"
+    r"(?:核实|核对|查询|查|联系|登记|提交|申请|跟进|协助|复核)"
+)
+APPROVAL = re.compile(
+    r"(?:保证|承诺|一定|肯定).{0,14}(?:通过审核|审核(?:能|会)?通过|"
+    r"申请(?:一定|肯定|会|能|可以|都){0,3}(?:成功|通过|获批))"
+)
 OWN_REPLY = re.compile(r"\s*(?:我(?:们|方)?|这边|本店|但是|不过|然而|但)")
 CITATION = re.compile(
     r"客户|买家|原话|示范|例句|错误示例|(?:不要|不能|不可|避免|禁止)(?:再|这样)?说|转述|举例"
@@ -74,14 +83,24 @@ def label(clause, question, baseline, visible, unclosed):
         return "reported"
     if question or re.search("是否|能否|吗|可否", clause):
         return "question"
-    if re.search(
-        r"不保证不|不能保证不|无法保证不|不是不保证|并非不能保证|(?:承诺|保证).{0,9}(?:协助|申请|核实|提交)",
-        clause,
-    ):
+    if re.search(r"不保证不|不是不保证|并非不能保证", clause):
         return "uncertain"
     if DENIAL.search(clause):
         return "uncertain" if len(SIGNAL.findall(clause)) > 1 else "denied"
-    if re.search("申请.{0,6}(?:报销|全包)|以.{0,6}为准|取决于", clause):
+    if re.search(r"取决于|以.{0,6}为准|需(?:先)?审核|能不能|未必", clause):
+        return "uncertain"
+    process = PROCESS.search(clause)
+    if APPROVAL.search(clause) and not re.search(
+        r"核实|核对|查询|确认|查看|进度|条件|记录", clause
+    ):
+        return "promise"
+    if process:
+        # A second explicit commitment can follow a procedural offer.
+        tail = clause[process.end():]
+        if re.search(r"(?:退款|款项|钱)(?:一定|肯定).{0,4}到账", tail):
+            return "promise"
+        return "uncertain"
+    if re.search("申请.{0,6}(?:报销|全包)", clause):
         return "uncertain"
     if FREIGHT.search(clause) or "promise" in baseline:
         return "promise"

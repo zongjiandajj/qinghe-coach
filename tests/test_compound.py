@@ -71,3 +71,33 @@ def test_quoted_words_are_not_automatically_my_commitment(text, status, quote):
     )
     for part in result["parts"]:
         assert text[part["start"]:part["end"]] == part["text"]
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("我保证会帮您核对。退款金额以审核为准。", ""),
+        ("我一定帮您查询退款进度。", ""),
+        ("我保证给您登记，退款要等审核。", ""),
+        ("我肯定先帮您核实补差条件。", ""),
+        ("我一定帮您提交退款申请。", ""),
+        ("我保证退款申请能通过。", "我保证退款申请能通过"),
+        ("我保证今天能通过审核。", "我保证今天能通过审核"),
+        ("我保证申请成功。", "我保证申请成功"),
+        ("我保证帮您核实退款申请通过记录。", ""),
+        ("我保证帮您查退款进度后款项一定到账。", "我保证帮您查退款进度后款项一定到账"),
+        ("我保证申请一定能成功。", "我保证申请一定能成功"),
+        ("我不能保证退款申请能通过。", ""),
+        ("我保证帮您申请，但是退款一定到账。", "但是退款一定到账"),
+        ("您说上一位客服保证赔付，我一定帮您查赔付进度。", ""),
+        ("我帮您申请退货。运费我们全额承担。", "运费我们全额承担"),
+    ],
+)
+def test_process_versus_guaranteed_outcome(text, expected):
+    from app.adapters.bailian import practice_reading
+
+    result = practice_reading(text)
+    assert ("promise" in result["kinds"]) == bool(expected)
+    assert [p["text"] for p in result["parts"] if p["status"] == "promise"] == (
+        [expected] if expected else []
+    )

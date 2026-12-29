@@ -99,11 +99,36 @@ try {
   await act("riskPreview");
   await seen("<b>虚构回复</b>");
   assert.equal(await p.locator(".riskLine span b").count(), 0);
+  await act("riskKeep");
+  assert.equal(await p.locator("#riskAnchor b").count(), 1);
+  await p.fill("#riskText", "我保证退款申请能通过。");
+  await act("riskPreview");
+  await seen("结果承诺分句 0 → 1");
+  await act("riskForget");
+  await p.locator("#riskAnchor").waitFor({state:"hidden"});
+  await act("riskKeep");
+  await p.fill("#riskText", "我一定帮您查询退款进度，结果以审核为准。");
+  await act("riskPreview");
+  await seen("结果承诺分句 1 → 0");
+  await seen("语义不明确，需复核");
+  for (const width of [1360, 390, 320]) {
+    await p.setViewportSize({width, height: 920});
+    await p.locator("#riskChange").scrollIntoViewIfNeeded();
+    assert.equal(await p.locator("dialog").evaluate(d => d.scrollWidth - d.clientWidth), 0);
+    if (width === 390) await p.screenshot({ path: "monitor-rewrite.png" });
+  }
+  await act("riskRestore");
+  assert.equal(await p.inputValue("#riskText"), "我保证退款申请能通过。");
+  await p.locator(".riskLine.flagged").waitFor();
+  await act("riskKeep");
+  await p.selectOption("#riskCase", "S03");
+  assert.equal(await p.locator("#riskAnchor").innerText(), "");
+  await p.setViewportSize({width:1360, height:980});
   const casesFile = p.waitForEvent("download");
   await act("opRegressionDownload");
   const archive = readFileSync(await (await casesFile).path(), "utf8");
   assert.equal(JSON.parse(archive).compound.total, 16);
-  assert.doesNotMatch(archive, /虚构回复/);
+  assert.doesNotMatch(archive, /虚构回复|我一定帮您查询退款进度|我保证退款申请能通过/);
   await shot("regression");
   await act("close");
   await p.locator('[data-action="opSource"][data-id="live"]').click();

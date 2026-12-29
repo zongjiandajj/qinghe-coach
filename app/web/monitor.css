@@ -248,3 +248,14 @@
 }
 .riskLine.flagged { color: #924219; }
 .riskLine span { overflow-wrap: anywhere; }
+#riskEditing[hidden], #riskAnchor[hidden] { display: none; }
+#riskAnchor {
+  margin: 8px 0;
+  padding: 12px 14px;
+  background: #fff6e9;
+  color: #68401f;
+  border-radius: 12px;
+}
+#riskAnchor p { white-space: pre-wrap; overflow-wrap: anywhere; }
+#riskChange { font-weight: 600; color: #225749; }
+#riskEditing { margin-top: 10px; }

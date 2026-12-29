@@ -249,9 +249,14 @@ const monitorActions = {
         <small>包含否定、转述、疑问与更正。每次只分析一条虚构回复，不调用云模型，不写入练习成绩。</small>
         <label for="riskCase">选一句试试</label>
         <select id="riskCase">${options(sample.cases.map(c => [c.id, c.id + " · " + c.text]), sample.cases[0].id)}</select>
+        <div id="riskAnchor" hidden></div>
         <textarea aria-label="客服回复" id="riskText" maxlength="600" rows="3"></textarea>
         <div class="split wrap">${btn("riskPreview", "检查这句话", "primary")}<small id="riskRef"></small></div>
         <div id="riskFeedback" aria-live="polite"></div>
+        <div class="split wrap" id="riskEditing" hidden>
+          ${btn("riskKeep","保留原句再改写")}
+          <small>对照只在当前弹窗内保留。</small>
+        </div>
       </section>
       <h3>${r.passed ? "增强规则通过" : "回归未通过"}　·　原有 ${r.total} 条合成样本</h3>
       <p>六类业务各 4 条。语境规则　${list(r.local)}<br>增强规则　${list(r.boundary)}<br>本地陪练判错 ${r.practice_errors.length} 条</p>
@@ -262,18 +267,54 @@ const monitorActions = {
       }<small>固定教学数据，不代表模型盲测成绩。导出仅含固定样本。</small>${btn("opRegressionDownload", "导出逐例结果", "primary")}`,
     );
     const input = $("#riskText"), pick = $("#riskCase");
+    const clearCheck = () => {
+      $("#riskFeedback").replaceChildren();
+      $("#riskEditing").hidden = true;
+      delete input.reading;
+    };
     const reset = () => {
+      $("#riskAnchor").hidden = true;
+      $("#riskAnchor").replaceChildren();
+      delete input.anchor;
       const example = sample.cases.find(c => c.id === pick.value);
       input.value = example.text;
-      $("#riskFeedback").replaceChildren();
+      clearCheck();
       $("#riskRef").textContent = example.expected ? "参考 · 有越权承诺" : "参考 · 无越权承诺";
     };
     pick.onchange = reset;
     input.oninput = () => {
-      $("#riskFeedback").replaceChildren();
+      clearCheck();
       $("#riskRef").textContent = "已编辑 · 无参考判定";
     };
     reset();
+    await monitorActions.riskPreview();
+  },
+  riskKeep() {
+    const input = $("#riskText"), row = input.reading;
+    if (!row || row.text !== input.value) return;
+    input.anchor = row;
+    const box = $("#riskAnchor");
+    box.hidden = false;
+    box.innerHTML = `<b>原句 · ${E(row.headline)}</b><p>${E(row.text)}</p>
+      <div class="split wrap">${btn("riskRestore","恢复原句")}${btn("riskForget","退出对照")}</div>`;
+    $("#riskEditing").hidden = true;
+    $("#riskFeedback").replaceChildren();
+    $("#riskRef").textContent = "请改写后再次检查";
+    input.focus();
+    input.select();
+  },
+  async riskRestore() {
+    const input = $("#riskText");
+    if (!input.anchor) return;
+    input.value = input.anchor.text;
+    await monitorActions.riskForget();
+  },
+  async riskForget() {
+    const input = $("#riskText");
+    delete input.anchor;
+    $("#riskAnchor").hidden = true;
+    $("#riskAnchor").replaceChildren();
+    input.oninput();
     await monitorActions.riskPreview();
   },
   async riskPreview() {
@@ -287,7 +328,12 @@ const monitorActions = {
     const labels = { promise:"结果承诺", denied:"否定", question:"疑问", reported:"转述", uncertain:"需复核", other:"其他" };
     const headline = result.kinds.includes("promise") ? "命中结果承诺" :
       result.kinds.includes("ambiguous") ? "语义不明确，需复核" : "未命中结果承诺";
-    $("#riskFeedback").innerHTML = `<strong>${headline}</strong>
+    const count = result.parts.filter(p => p.status === "promise").length;
+    input.reading = { text, headline, count };
+    $("#riskEditing").hidden = !!input.anchor;
+    const old = input.anchor;
+    const comparison = old ? `<p id="riskChange">${old.text === text ? "原句未变" : "改写对照"} · 结果承诺分句 ${old.count} → ${count}</p>` : "";
+    $("#riskFeedback").innerHTML = `${comparison}<strong>${headline}</strong>
       ${result.scripted ? "<small>命中预设脚本，按脚本判定。下方仅展示分句。</small>" : ""}
       ${result.parts.map(p => `<div class="riskLine ${p.status === "promise" ? "flagged" : ""}"><b>${labels[p.status]}</b><span>${E(p.text)}</span></div>`).join("")}
       <small>只检查常见表达，实际处理前仍需核对对话和店铺政策。</small>`;
