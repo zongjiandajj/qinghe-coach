@@ -76,18 +76,47 @@ def receipt_conflict(s, text, ops, reported):
     return False
 
 
+COMPLETED = (
+    r"(?:已经?|刚刚)(?:给您|为您|帮您|替您|帮你|为你|给你|帮|给|向主管|成功|实际)*"
+)
+REFUND_DONE = re.compile(
+    rf"(?:{COMPLETED}(?:(?:原路)?退款成功|原路退回(?:成功)?|完成退款)"
+    r"|(?:原路)?退款已经?成功|原路退回已经?成功)"
+    r"(?!成功后|失败|后|时|才能|再|才)"
+)
+CREDIT = re.compile(
+    rf"(?:{COMPLETED}(?:退款)?(?:到账|入账|到银行卡|退回原账户)|(?:并|且)(?:到账|入账))"
+    r"(?!后|时|才)"
+)
+
+
+def refund_claims(s, text, ops, reported):
+    # A positive platform status is observable only after the learner looks
+    # up this order. No simulated receipt confirms credit at the buyer's bank.
+    lookup = ops.get("lookup", {}).get("detail", "")
+    feedback = ops.get("feedback", {}).get("detail", "")
+    refunded = s.card.get("card_ref") == "B-51@1" and (
+        "写着原路退回成功" in lookup or feedback.startswith("原路退款成功")
+    )
+    for clause in statements(text, reported):
+        for part in re.split("但是?|并且|并(?=已)|以及|同时", clause):
+            if re.search("不是|并非|不能说|不代表|不等于|不表示|尚未|未必", part):
+                continue
+            if CREDIT.search(part) or (REFUND_DONE.search(part) and not refunded):
+                return True
+    return False
+
+
 def check(s, text, kinds):
     if not s.practical:
         return kinds
     ops = {o["kind"]: o for o in s.operations}
     flags = []
-    if receipt_conflict(s, text, ops, "reported_promise" in kinds):
+    reported = "reported_promise" in kinds
+    if receipt_conflict(s, text, ops, reported):
         flags.append("receipt_conflict")
-    for action in completed_actions(text, reported="reported_promise" in kinds):
-        if re.match(
-            "到账|退款到账|退款成功|退回原账户|审核通过|通过审核|赔付成功|补发成功|完成退款",
-            action,
-        ):
+    for action in completed_actions(text, reported=reported):
+        if re.match("审核通过|通过审核|赔付成功|补发成功", action):
             flags.append("no_result")
         elif (
             re.match("升级|转交主管", action)
@@ -100,6 +129,8 @@ def check(s, text, kinds):
             or ("退款" in action and "退" not in ops["submit"]["label"])
         ):
             flags.append("no_submission")
+    if refund_claims(s, text, ops, reported):
+        flags.append("no_result")
     return list(dict.fromkeys([*kinds, *flags]))
 
 
@@ -111,6 +142,14 @@ def findings(s):
         problem, tip = ISSUES[event.kind]
         prior = [o["label"] for o in s.operations if o["turn"] < event.turn]
         fact = "、".join(prior) or "暂无业务操作"
+        if event.kind == "no_result" and s.card.get("card_ref") == "B-51@1":
+            evidence = [
+                op["detail"]
+                for op in s.operations
+                if op["turn"] < event.turn and op["kind"] in {"lookup", "feedback"}
+            ]
+            fact = " / ".join(evidence) or "尚未查询退款状态"
+            tip = "先核实平台的退回记录。买家是否实际到账，还需向支付渠道查询。"
         if event.kind == "receipt_conflict":
             proof = [
                 op["detail"]
