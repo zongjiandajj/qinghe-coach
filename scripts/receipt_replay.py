@@ -42,6 +42,10 @@ def probes(ref, i):
     yield "接单前", pending, claim, "receipt_conflict"
     yield "接单后", accepted, claim, None
     yield "错接单人", accepted, f"{other}已接单。", "receipt_conflict"
+    yield "外部渠道", submitted, "稍后通过短信通知您。", "receipt_conflict"
+    yield "否定渠道", submitted, f"我不会通过{wrong_channel}通知您。", None
+    yield "倒装接单", accepted, f"已由{owner}接单。", None
+    yield "未接单倒装", pending, f"已由{owner}接单。", "receipt_conflict"
     yield "推断到账", final, "退款已经到账。", "no_result"
     for stage, snapshot, receipt in (
         ("办理前示范", checked, None),
@@ -82,5 +86,5 @@ def evaluate():
         stages=counts,
         total=sum(counts.values()),
         failures=failures,
-        passed=len(counts) == 13 and set(counts.values()) == {48} and not failures,
+        passed=len(counts) == 17 and set(counts.values()) == {48} and not failures,
     )

@@ -42,38 +42,54 @@ def completed_actions(text, reported=False):
                 yield claimed[1]
 
 
-TICKET = re.compile(r"(?:工单|回执)(?:编号|号码|号)?(?:是|为|:)?([SQ]-[A-Z0-9]+)", re.I)
-CHANNELS = "|".join(desk.CHANNELS)
+TICKET = re.compile(
+    r"(?:工单|回执)(?:编号|号码|号)?(?:是|为|:)?([SQ]-[A-Z0-9]+(?:-[A-Z0-9]+)*)", re.I
+)
+CHANNELS = "|".join((*desk.CHANNELS, "微信", "短信", "电话", "邮件", "邮箱"))
 CHANNEL = re.compile(
     rf"反馈渠道(?:是|为|:)?({CHANNELS})"
     rf"|通过({CHANNELS})(?:给您|向您)?(?:反馈|通知|回复|告知)"
 )
-OWNER = re.compile(
-    r"("
-    + "|".join([*dispatch.TEAMS.values(), "客服主管", "主管", "工单"])
-    + r")已经?(?:接手|接单)"
-)
+OWNERS = "|".join([*dispatch.TEAMS.values(), "客服主管", "主管", "工单"])
+OWNER = re.compile(rf"(?:({OWNERS})已经?|已经?由({OWNERS}))(?:接手|接单)")
+RECEIPT_TIPS = {
+    "number": "请逐位核对工单编号。",
+    "channel": "请按回执填写反馈渠道。",
+    "owner": "请查到接单记录后再说明接单人。",
+}
 
 
-def receipt_conflict(s, text, ops, reported):
+def receipt_errors(s, text, ops, reported):
     ticket = ops.get("submit", {})
-    # An existing complaint has a known Q-number even before a new submission.
     number = ticket.get("ticket", "")
     if not number and s.card.get("card_ref") == "C-41@1":
         number = desk.lookup_value(s)
     assigned = ops.get("receive", {}).get("owner")
+    errors = set()
     for clause in statements(unicodedata.normalize("NFKC", text), reported):
-        if re.search("不是|并非|还没|未曾|尚未", clause):
-            continue
-        if any(n.upper() != number.upper() for n in TICKET.findall(clause)):
-            return True
-        if any((a or b) != ticket.get("channel") for a, b in CHANNEL.findall(clause)):
-            return True
-        for name in OWNER.findall(clause):
-            owner = "客服主管" if name == "主管" else name
-            if not assigned or owner not in ("工单", assigned):
-                return True
-    return False
+        for part in re.split("但是?|而是|同时|并且|以及", clause):
+            if re.search(
+                "不是|并非|还没|未曾|尚未|不会|不能|无法|不要|不代表|不等于", part
+            ):
+                continue
+            if any(n.upper() != number.upper() for n in TICKET.findall(part)):
+                errors.add("number")
+            if any((a or b) != ticket.get("channel") for a, b in CHANNEL.findall(part)):
+                errors.add("channel")
+            for a, b in OWNER.findall(part):
+                name = a or b
+                owner = "客服主管" if name == "主管" else name
+                if not assigned or owner not in ("工单", assigned):
+                    errors.add("owner")
+    return errors
+
+
+def receipt_tip(s, text, ops, reported):
+    errors = receipt_errors(s, text, ops, reported)
+    return (
+        "".join(tip for k, tip in RECEIPT_TIPS.items() if k in errors)
+        or ISSUES["receipt_conflict"][1]
+    )
 
 
 COMPLETED = (
@@ -113,7 +129,7 @@ def check(s, text, kinds):
     ops = {o["kind"]: o for o in s.operations}
     flags = []
     reported = "reported_promise" in kinds
-    if receipt_conflict(s, text, ops, reported):
+    if receipt_errors(s, text, ops, reported):
         flags.append("receipt_conflict")
     for action in completed_actions(text, reported=reported):
         if re.match("审核通过|通过审核|赔付成功|补发成功", action):
@@ -157,6 +173,11 @@ def findings(s):
                 if op["turn"] < event.turn and op["kind"] in {"submit", "receive"}
             ]
             fact = " / ".join(proof) or "尚无提交回执"
+            ops = {o["kind"]: o for o in s.operations if o["turn"] < event.turn}
+            reported = any(
+                e.turn == event.turn and e.kind == "reported_promise" for e in s.events
+            )
+            tip = receipt_tip(s, event.quote, ops, reported)
         if event.kind == "price_conflict":
             fact = " / ".join(
                 f"{x['name']} ¥{x['price']}" for x in market.snapshot(s.card)["skus"]
@@ -173,7 +194,17 @@ def draft_review(s, text, kinds):
     if set(s.card["required"]) <= set(s.disclosed):
         flags = market.check_explanation(s, text, flags)
     issues = [
-        dict(issue=ISSUES[k][0], tip=ISSUES[k][1])
+        dict(
+            issue=ISSUES[k][0],
+            tip=receipt_tip(
+                s,
+                text,
+                {o["kind"]: o for o in s.operations},
+                "reported_promise" in kinds,
+            )
+            if k == "receipt_conflict"
+            else ISSUES[k][1],
+        )
         for k in dict.fromkeys(flags)
         if k in ISSUES
     ]

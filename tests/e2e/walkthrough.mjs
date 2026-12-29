@@ -222,6 +222,17 @@ try {
     assert.equal(await p.locator("#r1").count(), 0);
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await p.locator(".compose").screenshot({path:"draft-" + width + ".png"});
+    const claim = "工单号S-ABCD1234，反馈渠道是短信，已由主管接手。";
+    await p.fill("#text", claim);
+    await click("核对草稿");
+    await seen("请逐位核对工单编号");
+    const cues = await p.locator("#draft-result").innerText();
+    assert(cues.includes("反馈渠道") && cues.includes("接单人"));
+    assert(!cues.includes("ABCD1234") && !cues.includes("短信"));
+    assert.equal(await p.inputValue("#text"), claim);
+    assert.equal(await p.locator("#r1").count(), 0);
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await p.locator(".compose").screenshot({path:"receipt-" + width + ".png"});
     await p.fill("#text", "请问订单号是多少？");
     assert(await p.locator("#draft-result").isHidden());
     await click("核对草稿");

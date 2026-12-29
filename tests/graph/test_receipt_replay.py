@@ -5,7 +5,7 @@ from scripts import receipt_replay
 def test_all_stages_and_mentor_examples():
     result = receipt_replay.evaluate()
     assert result["passed"], result["failures"]
-    assert result["total"] == 624 and set(result["stages"].values()) == {48}
+    assert result["total"] == 816 and set(result["stages"].values()) == {48}
 
 
 def test_fail_gate_on_missed_claim_and_false_alarm(monkeypatch):

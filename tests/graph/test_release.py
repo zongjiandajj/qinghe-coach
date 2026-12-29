@@ -399,3 +399,64 @@ def test_disclosed_complaint_number_exists_before_new_submission():
     )
     assert integrity.check(s, "您原工单号为Q-53210。", []) == []
     assert integrity.check(s, "您原工单号为Q-53211。", []) == ["receipt_conflict"]
+
+
+@pytest.mark.parametrize(
+    "line,focus",
+    [
+        ("回执号为S-AB12CD34-1。", ["工单编号"]),
+        ("工单编号为S-FFFFFFFF，反馈渠道是微信。", ["工单编号", "反馈渠道"]),
+        ("稍后通过短信给您反馈。", ["反馈渠道"]),
+        ("我会通过电话回复您。", ["反馈渠道"]),
+        ("反馈渠道是站内消息，同时通过邮件通知您。", ["反馈渠道"]),
+        ("已由客服主管接单。", ["接单人"]),
+        ("工单不是S-12345678，但反馈渠道是微信。", ["反馈渠道"]),
+        (
+            "工单号S-AAAAAAAA，反馈渠道为电话，已由主管接手。",
+            ["工单编号", "反馈渠道", "接单人"],
+        ),
+    ],
+)
+def test_draft_points_to_each_inconsistent_receipt_field_without_revealing_values(
+    line, focus
+):
+    s = ticket_case()
+    result = integrity.draft_review(s, line, [])
+    (issue,) = result["issues"]
+    assert issue["issue"] == integrity.ISSUES["receipt_conflict"][0]
+    assert [
+        name for name in ("工单编号", "反馈渠道", "接单人") if name in issue["tip"]
+    ] == focus
+    assert all(
+        secret not in str(result) for secret in ("AB12CD34", "站内消息", "主管", "微信")
+    )
+    state = run_turn(s, line).state
+    assert "receipt_conflict" in state.candidates
+    assert integrity.findings(state)[0]["tip"] == issue["tip"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "我不会通过售后记录通知您。",
+        "我们不会通过微信或电话联系您。",
+        "我不能通过短信回复您。",
+        "请问需要通过短信给您反馈吗？",
+        "您说之前客服通过邮件通知，反馈渠道是电话。",
+        "我不会通过原工单留言回复，会通过站内消息回复。",
+        "不是由主管接单。",
+        "后续可在短信里查看物流通知。",
+    ],
+)
+def test_no_dispute_for_denied_or_unasserted_channels(line):
+    assert integrity.check(ticket_case(), line, []) == []
+
+
+def test_negative_phrase_cannot_mask_a_second_channel_or_owner():
+    s = ticket_case()
+    assert integrity.check(s, "不是通过售后记录通知而是通过短信回复。", []) == [
+        "receipt_conflict"
+    ]
+    received = desk.run(s, "receive", "T-53210")
+    assert integrity.check(received, "已由商品运营组接单。", []) == []
+    assert integrity.check(received, "已由客服主管接单。", []) == ["receipt_conflict"]
