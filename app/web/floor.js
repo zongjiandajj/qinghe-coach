@@ -183,6 +183,7 @@ function watchReceipts(s, n) {
           const bench = $("#workbench");
           if (!bench) return;
           // Replace only the work area. Keep the chat caret, draft and knowledge search.
+          clearDraftCheck();
           s.desk = next.desk;
           const hidden = bench.hidden;
           bench.outerHTML = deskPanel(s, !coach() && !s.progress.paused);

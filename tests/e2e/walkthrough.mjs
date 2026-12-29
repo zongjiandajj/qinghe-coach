@@ -212,6 +212,22 @@ try {
   await p.locator("#policy-entry [data-kb=search]").waitFor();
   assert.equal(await p.locator(".hints").count(), 0);
   await shot("practice");
+  for (const width of [390, 320, 1320]) {
+    await p.setViewportSize({ width, height: 850 });
+    const text = "我已经提交了退款申请，退款已到账。";
+    await p.fill("#text", text);
+    await click("核对草稿");
+    await seen("声称已办理");
+    assert.equal(await p.inputValue("#text"), text);
+    assert.equal(await p.locator("#r1").count(), 0);
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await p.locator(".compose").screenshot({path:"draft-" + width + ".png"});
+    await p.fill("#text", "请问订单号是多少？");
+    assert(await p.locator("#draft-result").isHidden());
+    await click("核对草稿");
+    await seen("未发现明显");
+  }
+  await p.setViewportSize({ width:390, height:844 });
   await seen("模拟业务台");
   const sendLine = async (t, i) => {
     await p.fill("#text", t);

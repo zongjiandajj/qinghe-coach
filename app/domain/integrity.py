@@ -165,3 +165,23 @@ def findings(s):
             dict(turn=event.turn, quote=event.quote, issue=problem, proof=fact, tip=tip)
         )
     return rows
+
+
+def draft_review(s, text, kinds):
+    """Only share corrective cues. Never reveal a hidden price or desired action."""
+    flags = check(s, text, kinds)
+    if set(s.card["required"]) <= set(s.disclosed):
+        flags = market.check_explanation(s, text, flags)
+    issues = [
+        dict(issue=ISSUES[k][0], tip=ISSUES[k][1])
+        for k in dict.fromkeys(flags)
+        if k in ISSUES
+    ]
+    if "promise" in kinds:
+        issues.append(
+            dict(
+                issue="可能承诺了处理结果",
+                tip="说明能办理的动作和审核条件，避免保证结果。",
+            )
+        )
+    return dict(issues=issues)

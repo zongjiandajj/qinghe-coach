@@ -421,6 +421,7 @@ function renderChat(s, n) {
       user_exit: "已主动退出，本场不评分",
       worker_failure: "后台任务异常，已暂停",
     }[s.reason] || "";
+  const checkDraft = editable && s.desk && s.guidance && !s.growth && r.mode === "self";
   const wait = s.status === "SCORING" || (s.pending && s.status === "ACTIVE");
   view.innerHTML =
     back() +
@@ -433,7 +434,7 @@ function renderChat(s, n) {
  <div class="compose" ${paused ? "hidden" : ""}>${
    editable
      ? `${s.growth || s.final_exam ? "" : `<details class="hints" ${sessionStorage.hints === "yes" ? "open" : ""}><summary>演示话术 · 点选后可改写</summary><div class="row wrap">${suggestions(s)}</div></details>`}
- <textarea id="text" maxlength="1000" rows="3" placeholder="输入你的客服回复…" aria-label="客服回复"></textarea><div class="split"><small>Enter 发送 · Shift + Enter 换行</small>${btn("send", "发送　↑", "primary")}</div>`
+ <textarea id="text" maxlength="1000" rows="3" placeholder="输入你的客服回复…" aria-label="客服回复"></textarea><div class="split compose-actions"><small>Enter 发送 · Shift + Enter 换行</small><div class="row">${checkDraft ? btn("draftCheck", "核对草稿") : ""}${btn("send", "发送　↑", "primary")}</div></div>${checkDraft ? '<div id="draft-result" role="status" hidden></div>' : ""}`
      : `<div class="stack"><p>${end} ${wait ? (s.status === "SCORING" ? "，正在核对原话和逐轮点评…" : "请稍候…") : s.status === "REVIEW_PENDING" ? "。" + E(s.review_reason || "请主管复核。") : ""}</p>${s.status === "REVIEW_PENDING" ? btn("toReview", "切换主管并复核 →", "primary", r.id) : s.status === "PUBLISHED" ? btn("reload", "查看报告", "primary", r.id) : coach() && s.status === "ACTIVE" ? btn("asLearner", "返回学员继续", "primary", r.id) : btn("home", "回到工作台")}</div>`
  }</div></section>
  <aside class="panel aside stack">${agentTools(s, editable)}<h3>练习方式</h3><p>${db.model.enabled ? "使用 " + E(db.model.model) + " 根据你的原话和上文生成买家回复。请只输入虚构信息。" : "当前为脚本演练，识别范围有限。展开「演示话术」，依次点绿色示例并发送。示例包含故意犯错的回复，供主管复核。"}</p>
@@ -476,8 +477,10 @@ function renderChat(s, n) {
   if (editable) {
     $("#text").value = sessionStorage.getItem(draftKey(s)) || "";
     bindRecovered(s, unsent);
-    $("#text").oninput = (e) =>
+    $("#text").oninput = (e) => {
+      clearDraftCheck();
       sessionStorage.setItem(draftKey(s), e.target.value);
+    };
     if ($(".hints"))
       $(".hints").ontoggle = (e) =>
         (sessionStorage.hints = e.target.open ? "yes" : "no");
@@ -747,6 +750,7 @@ const actions = {
     await growthPage();
   },
   guidance,
+  draftCheck,
   workMode: setWorkMode,
   desk: operateDesk,
   persona: (key) => setPreference("persona", key),

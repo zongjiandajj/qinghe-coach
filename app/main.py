@@ -685,6 +685,35 @@ class Turn(Version):
     text: str = Field(min_length=1, max_length=1000)
 
 
+class DraftCheck(Turn):
+    expected_steps: int = Field(ge=0)
+
+
+@router.post("/sessions/{id}/draft-check")
+def draft_check(id: str, data: DraftCheck, u=Depends(learner)):
+    """Read only the current practice snapshot. Never enqueue or record a draft."""
+    text = data.text.strip()
+    check(text and chr(0) not in text, "INVALID_INPUT", 422)
+    with engine.connect() as c:
+        a = access(c, u, "d.id", id, True)
+        check(a.mode == "self" and not a.growth_stage, "NO_EXAMPLE", 409)
+        d = one(c, "SELECT * FROM drill WHERE id=%s FOR SHARE", id)
+        check(d.status == "ACTIVE", "CLOSED", 409)
+        check(not d.pending, "TURN_PENDING", 409)
+        state = restore(d.state)
+        check(state.practical and mentor.enabled(state, a), "NO_EXAMPLE", 409)
+        check(state.no_progress_count < 3, "PAUSED", 409)
+        check(
+            d.rev == data.expected_rev
+            and len(state.operations) + len(state.pauses) == data.expected_steps,
+            "STALE_REV",
+            409,
+        )
+        # This deterministic reader never contacts the configured model.
+        kinds = cloud.practice_reading(text)["kinds"]
+        return integrity.draft_review(state, text, kinds)
+
+
 def modify(id, data, request, u, kind):
     with engine.begin() as c:
         assignment = access(c, u, "d.id", id, True)

@@ -97,3 +97,41 @@ function learningRecord(s) {
  ${examples.length ? `<details><summary>看过示范 · ${examples.length} 次</summary><small>记录查看行为，不代表照用了示范。分数仍根据实际回复评定。</small><div class="row wrap">${examples.map((x) => (x.turn <= s.rev ? btn("jump", "R" + x.turn + " 发送前 · " + E(x.step), "plain", x.turn) : "<small>交卷前 · " + E(x.step) + "</small>")).join("")}</div></details>` : ""}
  </div>`;
 }
+
+// A draft check is an explicit local request. Editing invalidates even an in-flight result.
+function clearDraftCheck() {
+  const result = $("#draft-result");
+  if (!result) return;
+  result.hidden = true;
+  result.replaceChildren();
+}
+async function draftCheck() {
+  const s = active, field = $("#text"), output = $("#draft-result");
+  if (!output || !field || !s.desk) return;
+  const text = field.value;
+  if (!text.trim()) {
+    field.focus();
+    return notify("先写一句准备回复买家的话。");
+  }
+  const steps = s.desk.log.length + s.progress.pauses.length;
+  const marker = document.createTextNode("正在核对…");
+  output.replaceChildren(marker);
+  output.hidden = false;
+  let result;
+  try {
+    result = await api("sessions/" + s.session_id + "/draft-check", {
+      expected_rev: s.rev, expected_steps: steps, text,
+    });
+  } catch (e) {
+    if (marker.parentNode === output) clearDraftCheck();
+    throw e;
+  }
+  if (marker.parentNode !== output || s !== active || field.value !== text ||
+      s.desk.log.length + s.progress.pauses.length !== steps) return;
+  output.classList.toggle("attention", !!result.issues.length);
+  output.innerHTML = result.issues.map(x =>
+    `<p><b>${E(x.issue)}</b>${E(x.tip)}</p>`).join("") ||
+    "<p>未发现明显的回执矛盾或结果承诺，请再核对店铺政策。</p>";
+  output.insertAdjacentHTML("beforeend", "<small>本机规则核对 · 未发送给买家，不计分</small>");
+  output.scrollIntoView({block:"nearest"});
+}

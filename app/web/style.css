@@ -2140,3 +2140,11 @@ button.score-cell:hover {
 }
 .unsent-draft summary { cursor: pointer; }
 .unsent-draft p { white-space: pre-wrap; margin: 10px 0; }
+
+.compose-actions { flex-wrap:wrap; gap:8px; }
+.compose-actions > .row { margin-left:auto; flex-wrap:wrap; }
+#draft-result { margin-top:12px; background:#edf7f1; color:#215d46; padding:12px 14px; border-radius:10px; }
+#draft-result.attention { background:#fff4e5; color:#81441d; }
+#draft-result p { margin:0 0 8px; font-size:14px; line-height:1.6; }
+#draft-result b { display:block; }
+#draft-result small { color:inherit; }

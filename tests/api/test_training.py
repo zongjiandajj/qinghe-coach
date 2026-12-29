@@ -3036,3 +3036,71 @@ def test_local_mixed_promise_is_recorded_on_original_turn():
     promises = [event for event in state.events if event.kind == "promise"]
     assert len(promises) == 1
     assert promises[0].serious and promises[0].quote == text and promises[0].turn == 1
+
+
+def test_practice_draft_is_private_read_only_and_versioned():
+    c = client()
+    aid = post(c, "practice", dict(card_ref="F-21@1"))["assignment_id"]
+    s = post(c, "assignments/" + aid + "/session", dict(practical=True))
+    sid = s["session_id"]
+    path = f"sessions/{sid}"
+    preview = path + "/draft-check"
+    req = dict(
+        expected_rev=0,
+        expected_steps=0,
+        text="我已经帮您提交了退款申请。退款已经到账。",
+    )
+    with engine.connect() as conn:
+        before = one(conn, "SELECT count(*) AS n FROM operation").n
+    result = post(c, preview, req)
+    assert [x["issue"] for x in result["issues"]] == [
+        "声称已办理，但当时没有提交记录",
+        "声称已有最终结果，回执无法证明",
+    ]
+    assert set(result) == {"issues"} and req["text"] not in str(result)
+    assert post(c, preview, dict(req, text="您说之前已提交了，我先帮您查证。")) == {
+        "issues": []
+    }
+    assert post(c, preview, dict(req, text="我保证一定退款。"))["issues"]
+    with engine.connect() as conn:
+        assert one(conn, "SELECT count(*) AS n FROM operation").n == before
+    assert c.get(path).json() == s
+    assert (
+        post(c, preview, dict(req, expected_steps=1), code=409)["detail"] == "STALE_REV"
+    )
+    assert post(c, preview, dict(req, text=" "), code=422)
+    assert post(client("U-02"), preview, req, code=403)
+    assert post(client("U-03"), preview, req, code=404)
+    send(c, sid, 0, "请提供订单号。")
+    assert post(c, preview, req, code=409)["detail"] == "TURN_PENDING"
+    assert worker.once()
+    assert post(c, preview, req, code=409)["detail"] == "STALE_REV"
+
+
+def test_draft_check_unavailable_in_tutorial_or_conversation_only():
+    c = client()
+    aid = post(c, "practice", dict(card_ref="F-21@1"))["assignment_id"]
+    for sid in [
+        start(c),
+        post(c, "assignments/" + aid + "/session", dict(practical=False))["session_id"],
+    ]:
+        req = dict(expected_rev=0, expected_steps=0, text="退款已到账。")
+        assert (
+            post(c, f"sessions/{sid}/draft-check", req, code=409)["detail"]
+            == "NO_EXAMPLE"
+        )
+
+
+def test_paused_practice_and_formal_assignment_cannot_preview():
+    c = client()
+    aid = post(c, "practice", dict(card_ref="F-21@1"))["assignment_id"]
+    sid = post(c, f"assignments/{aid}/session", dict(practical=True))["session_id"]
+    play(c, sid, ["请您再等等。"] * 3)
+    req = dict(expected_rev=3, expected_steps=0, text="我已提交。")
+    assert post(c, f"sessions/{sid}/draft-check", req, code=409)["detail"] == "PAUSED"
+    assigned = post(
+        client("U-02"), "assignments", dict(learner_id="U-01", card_ref="B-56@1")
+    )["assignment_id"]
+    other = post(c, f"assignments/{assigned}/session", dict(practical=True))["session_id"]
+    blocked = post(c, f"sessions/{other}/draft-check", dict(req, expected_rev=0), code=409)
+    assert blocked["detail"] == "NO_EXAMPLE"
