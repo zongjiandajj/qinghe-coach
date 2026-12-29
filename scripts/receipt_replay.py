@@ -1,0 +1,86 @@
+"""Replay fixed simulated desk transitions against the actual draft checker."""
+
+from app.adapters import bailian
+from app.domain import casebook, desk, integrity, mentor
+from app.domain.t02 import Session
+
+
+def probes(ref, i):
+    spec = casebook.BOOK[ref]
+    card = casebook.instantiate(
+        dict(card_ref=ref, scene=spec.scene, family=spec.family), i, 68145
+    )
+    state = Session(
+        session_id="68145abc",
+        card=card,
+        practical=True,
+        disclosed=list(card["required"]),
+    )
+    number = desk.lookup_value(state)
+    checked = desk.run(state, "lookup", number)
+    if ref in desk.LOGISTICS:
+        checked = desk.run(checked, "logistics", number)
+    channel = desk.CHANNELS[i % len(desk.CHANNELS)]
+    wrong_channel = desk.CHANNELS[(i + 1) % len(desk.CHANNELS)]
+    submitted = desk.run(checked, "submit", number, desk.ROUTES[ref][i], channel)
+    ticket = desk.done(submitted, "submit")
+    pending = desk.run(submitted, "escalate", number) if i == 2 else submitted
+    accepted = desk.run(pending, "receive", number)
+    final = desk.run(accepted, "feedback", number)
+    owner = desk.done(accepted, "receive")["owner"]
+    other = "物流服务组" if owner == "客服主管" else "客服主管"
+    code = ticket["ticket"]
+    typo = code[:-1] + ("0" if code[-1] != "0" else "1")
+    submit = "我已经提交申请。"
+    claim = f"{owner}已接单。"
+    yield "提交前", checked, submit, "no_submission"
+    yield "提交后", submitted, submit, None
+    yield "编号", submitted, f"工单编号是{code}。", None
+    yield "错一位", submitted, f"工单编号是{typo}。", "receipt_conflict"
+    yield "渠道", submitted, f"反馈渠道为{channel}。", None
+    yield "错渠道", submitted, f"反馈渠道为{wrong_channel}。", "receipt_conflict"
+    yield "接单前", pending, claim, "receipt_conflict"
+    yield "接单后", accepted, claim, None
+    yield "错接单人", accepted, f"{other}已接单。", "receipt_conflict"
+    yield "推断到账", final, "退款已经到账。", "no_result"
+    for stage, snapshot, receipt in (
+        ("办理前示范", checked, None),
+        ("提交后示范", submitted, ticket),
+        ("回执后示范", final, ticket),
+    ):
+        yield stage, snapshot, mentor.resolution(snapshot, receipt).sample, None
+
+
+def evaluate():
+    failures = []
+    counts = {}
+    seen = set()
+    for ref in sorted(casebook.BOOK):
+        for i in range(4):
+            for stage, state, text, expected in probes(ref, i):
+                key = (ref, i, stage)
+                if key in seen:
+                    raise ValueError(f"duplicate receipt probe {key}")
+                seen.add(key)
+                counts[stage] = counts.get(stage, 0) + 1
+                kinds = bailian.practice_reading(text)["kinds"]
+                report = integrity.draft_review(state, text, kinds)
+                actual = [issue["issue"] for issue in report["issues"]]
+                want = [integrity.ISSUES[expected][0]] if expected else []
+                if not text.strip() or actual != want:
+                    failures.append(
+                        dict(
+                            card=ref,
+                            variant=i,
+                            stage=stage,
+                            text=text,
+                            expected=want,
+                            actual=actual,
+                        )
+                    )
+    return dict(
+        stages=counts,
+        total=sum(counts.values()),
+        failures=failures,
+        passed=len(counts) == 13 and set(counts.values()) == {48} and not failures,
+    )
