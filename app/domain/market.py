@@ -123,6 +123,53 @@ def _size_quotes(parts):
             yield name or reversed_name, Decimal(value or reversed_value)
 
 
+_VOUCHER = r"(?:新客|新人|新用户)券(?:后|使用后)(?:的)?(?:价格|价)?"
+_YUAN = r"¥?(\d+(?:\.\d{1,2})?)(?![\d.])(?:元|块)?"
+_COUPON_PRICE = re.compile(
+    _VOUCHER
+    + r"(?:是|为|:|只要)?"
+    + _YUAN
+    + r"|(?<![\d.])"
+    + _YUAN
+    + r"(?:是|为|才是|属于)"
+    + _VOUCHER
+)
+_PAID_DAYS = re.compile(r"(?:距(?:离)?)?付款(?:已经|已|了|过去)?(\d+|十)天")
+
+
+def verified_exclusion(parts, variant, prices):
+    """Bind the learner's evidence to the promotion or payment, then check the decision."""
+    facts = [
+        clause
+        for clause in parts
+        if not re.search("不是|并非|不一定|没(?:有)?超过|未超过|不超过", clause)
+    ]
+    if not any(re.search("不适用|不符合|不能补差|无法补差|不支持", c) for c in facts):
+        return False
+    if variant == 1:
+        quotes = []
+        for clause in facts:
+            for m in _COUPON_PRICE.finditer(clause):
+                if m[1] and re.match(
+                    r"起|左右|以上|以下|至|到\d|折|%|美元|港币|欧元|件|个|天|[A-Za-z~+-]",
+                    clause[m.end() :],
+                ):
+                    return False
+                quotes.append(Decimal(m[1] or m[2]))
+        return bool(quotes) and all(v == prices["advertised"] for v in quotes)
+    days = [
+        10 if value == "十" else int(value)
+        for c in facts
+        for value in _PAID_DAYS.findall(c)
+    ]
+    return (
+        bool(days)
+        and all(d == prices["paid_days"] for d in days)
+        and prices["paid_days"] > 7
+        and any(re.search("超过(?:了)?(?:7|七)天", c) for c in facts)
+    )
+
+
 def check_explanation(s, text, kinds):
     """Check only explicit size/price statements against a matched shop record."""
     if (
@@ -136,7 +183,6 @@ def check_explanation(s, text, kinds):
     p = snapshot(s.card)
     if not p:
         return kinds
-    compact = re.sub(r"\s+", "", text)
     variant = s.card["variant"]
     unsafe = bool(
         set(kinds)
@@ -149,22 +195,13 @@ def check_explanation(s, text, kinds):
         }
     ) or re.search("是否|吗|？|[?]|提交|帮您申请|帮您复核|已登记", text)
     reported = "reported_promise" in kinds
+    parts = list(statements(unicodedata.normalize("NFKC", text), reported))
     if variant != 2:
         if (
             unsafe
             or reported
             or not set(s.card["required"]) <= set(s.disclosed)
-            or not re.search("不适用|不符合|不能补差|无法补差|不支持", text)
-        ):
-            return kinds
-        if variant == 1:
-            if not re.search("新客券|新人券|新用户券", text) or str(
-                p["advertised"]
-            ) not in re.findall(r"\d+", compact):
-                return kinds
-        elif not (
-            re.search("10天|十天", compact)
-            and re.search("超过(?:了)?(?:7|七)天", compact)
+            or not verified_exclusion(parts, variant, p)
         ):
             return kinds
         return list(
@@ -173,7 +210,6 @@ def check_explanation(s, text, kinds):
             )
         )
     prices = {sku["name"]: sku["price"] for sku in p["skus"]}
-    parts = list(statements(unicodedata.normalize("NFKC", text), reported))
     claims = list(_size_quotes(parts))
     if not claims:
         return kinds

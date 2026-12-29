@@ -269,3 +269,61 @@ def test_quoted_advice_cannot_complete_consultation():
     assert "consultation" not in market.check_explanation(
         bin_case(), GOOD, ["reported_promise"]
     )
+
+
+def exclusion_case(variant):
+    spec = casebook.BOOK[market.PRICE_REF]
+    card = casebook.instantiate(
+        dict(card_ref=market.PRICE_REF, scene=spec.scene, family=spec.family),
+        variant,
+        53210,
+    )
+    card["shop_prices"] = market.price_snapshot(variant, 173, 123)
+    state = Session(
+        card=card, assisted=True, practical=True, disclosed=list(card["required"])
+    )
+    return desk.run(state, "lookup", "T-53210")
+
+
+@pytest.mark.parametrize(
+    "variant,line",
+    [
+        (1, "您说“123元是新客券后价，不适用价保”。"),
+        (1, "订单号123，新客券后是120元，不适用价保。"),
+        (1, "新客券后123.5元，不适用价保。"),
+        (1, "新客券后是123元，您说不适用价保。"),
+        (1, "如果123元是新客券后价，不适用价保。"),
+        (1, "123元不是新客券后价，不适用价保。"),
+        (1, "新客券后123元，新客券后130元，不适用价保。"),
+        (1, "新客券后123美元，不适用价保。"),
+        (1, "新客券后123元起，不适用价保。"),
+        (3, "已付款110天，超过7天，不适用价保。"),
+        (3, "物流10天，超过7天，不适用价保。"),
+        (3, "已付款10天，没超过7天，不适用价保。"),
+        (3, "已付款10天，超过7天，不是不适用价保。"),
+        (3, "您说“已付款10天，超过7天，不适用价保”。"),
+        (3, "已付款10天，超过7天了？不适用价保。"),
+    ],
+)
+def test_no_consultation_for_unverified_exclusion(variant, line):
+    s = exclusion_case(variant)
+    assert "consultation" not in market.check_explanation(s, line, [])
+    assert run_turn(s, line).state.status == "active"
+
+
+@pytest.mark.parametrize(
+    "variant,line",
+    [
+        (1, "您好，我查到了，123元是新客券后价，不是公开直降，不适用价保。"),
+        (1, "您说是120元，我查到新用户券后价为￥１２３．００，不适用价保。"),
+        (3, "您好，我核对了这单已付款10天，超过7天的期限，不适用价保。"),
+        (3, "距付款已十天，已超过了七天，不能补差。"),
+    ],
+)
+def test_verified_exclusions_resolve_only_after_lookup(variant, line):
+    s = exclusion_case(variant)
+    assert run_turn(s, line).state.end_reason == "resolved"
+    assert "consultation" not in market.check_explanation(
+        replace(s, operations=[]), line, []
+    )
+    assert "consultation" not in market.check_explanation(s, line, ["promise"])
