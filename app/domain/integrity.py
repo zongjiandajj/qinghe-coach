@@ -2,7 +2,7 @@
 
 import re
 from app.domain import market
-from app.domain.clauses import REPORTED, clauses
+from app.domain.clauses import statements
 
 ISSUES = {
     "price_conflict": (
@@ -24,32 +24,8 @@ ISSUES = {
 }
 
 
-SELF = re.compile(r"^(?:但是?|不过|然而)?(?:我(?:们|方)?|这边|本店)")
-HYPOTHETICAL = re.compile(
-    r"如果|假如|假设|若是|请问|是否|请勿|不能说|撤回|误说|不是说|并非说"
-)
-SENTENCE_END = re.compile(r"[。；;！!？?\n]")
-
-
 def completed_actions(text, reported=False):
-    """Quoted actions belong to the source, separate first-person replies do not."""
-    indirect, conditional = reported, False
-    previous = 0
-    for start, end, question, visible, _ in clauses(text):
-        if SENTENCE_END.search(text[previous:start]):
-            indirect, conditional = reported, False
-        previous = end
-        clause = re.sub(r"\s+", "", visible)
-        if SELF.match(clause) and not re.search(
-            "我(?:们)?(?:的)?(?:上次|之前|上一位)?客服(?:说|提到|保证)", clause
-        ):
-            indirect = False
-        if REPORTED.search(clause) or re.search("顾客说|客户说|你说|您表示", clause):
-            indirect = True
-        if HYPOTHETICAL.search(clause):
-            conditional = True
-        if indirect or conditional or question or "吗" in clause:
-            continue
+    for clause in statements(text, reported):
         for part in re.split("但是?|并且|并(?=已|刚刚)|以及|同时", clause):
             if re.search("还没|尚未|并未|不是|并非", part):
                 continue

@@ -223,3 +223,49 @@ def test_claim_after_report_reaches_practical_feedback():
     assert "no_submission" not in integrity.check(
         replace(state, practical=False), text, []
     )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "大号12升，小号8升。",
+        "大号12件，小号32件，均有库存。",
+        "大号30×25厘米，小号20×18厘米。",
+        "大号12.5L，小号8L。",
+        "大号8折，小号7折。",
+        "大号2个装，标价173元。",
+        "用户原话是「小号173元，大号123元」。",
+        "您说大号123元，小号173元，对吗？",
+        "如果大号123元，小号100元，您选哪个？",
+        "您提到大号123元，但我查到大号173元。",
+        "您说上次客服说“大号123元”，我查到大号173元。",
+    ],
+)
+def test_not_every_number_or_report_is_a_current_price(line):
+    assert "price_conflict" not in market.check_explanation(bin_case(), line, [])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "大号12升，小号8升，我查到大号123元。",
+        "您说上次客服保证退款，我查到小号173元。",
+        "我查到大号119元，您说之前客服保证退款。",
+        "您说上次客服保证退款。我们这边大号173元，小号200元。",
+        "您说上次客服保证退款，我查到119元对应大号。",
+    ],
+)
+def test_report_cannot_hide_an_independent_price_error(line):
+    assert market.check_explanation(bin_case(), line, ["reported_promise"]) == [
+        "reported_promise",
+        "price_conflict",
+    ]
+
+
+def test_quoted_advice_cannot_complete_consultation():
+    line = "我查到大号173元，您说‘规格不同，保留原单’。"
+    assert "consultation" not in market.check_explanation(bin_case(), line, [])
+    assert "consultation" in market.check_explanation(bin_case(), GOOD, [])
+    assert "consultation" not in market.check_explanation(
+        bin_case(), GOOD, ["reported_promise"]
+    )

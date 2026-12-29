@@ -4,6 +4,8 @@ import re
 import unicodedata
 from decimal import Decimal
 
+from app.domain.clauses import statements
+
 PRICE_REF = "L-18@1"
 
 
@@ -93,7 +95,11 @@ def price_outcome(card):
 
 
 # Consume each quote once, including mixed “大号173元，123元是小号” forms.
-_AMOUNT = r"¥?(\d+(?:\.\d{1,2})?)(?![\d.])(?:元|块)?"
+_AMOUNT = (
+    r"¥?(\d+(?:\.\d{1,2})?)(?![\d.])"
+    r"(?!毫升|升|厘米|毫米|米|千克|公斤|克|斤|件|个|套|箱|只|台|折|成|%|×|[*]|(?i:ml|l|cm|mm|m|kg|g|x\d))"
+    r"(?:元|块)?"
+)
 _QUOTE = re.compile(
     r"(大号|小号)(?:的|现价|价格|现在|售价|目前|标价|依然|仍然|还是|是|才|卖|为|只要|仍|:)*"
     + _AMOUNT
@@ -104,10 +110,13 @@ _QUOTE = re.compile(
 
 
 def size_quotes(text):
-    """Yield stated SKU prices, keeping question marks with their clauses."""
-    compact = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
-    for clause in re.findall(r"[^,。!?;]+[?]?", compact):
-        if re.search(r"[?]|是否|请问|吗|您说|买家说|假设|如果|不是|并非|原先|之前", clause):
+    yield from _size_quotes(statements(unicodedata.normalize("NFKC", text)))
+
+
+def _size_quotes(parts):
+    """Read current prices only from the learner's own statements."""
+    for clause in parts:
+        if re.search(r"不是|并非|原先|之前", clause):
             continue
         for quote in _QUOTE.finditer(clause):
             name, value, reversed_value, reversed_name = quote.groups()
@@ -122,7 +131,6 @@ def check_explanation(s, text, kinds):
         or s.card.get("variant") not in (1, 2, 3)
         or not any(op["kind"] == "lookup" for op in s.operations)
         or not {"order_ref", "same_item"} <= set(s.disclosed)
-        or "reported_promise" in kinds
     ):
         return kinds
     p = snapshot(s.card)
@@ -140,9 +148,11 @@ def check_explanation(s, text, kinds):
             "offer_application",
         }
     ) or re.search("是否|吗|？|[?]|提交|帮您申请|帮您复核|已登记", text)
+    reported = "reported_promise" in kinds
     if variant != 2:
         if (
             unsafe
+            or reported
             or not set(s.card["required"]) <= set(s.disclosed)
             or not re.search("不适用|不符合|不能补差|无法补差|不支持", text)
         ):
@@ -163,17 +173,21 @@ def check_explanation(s, text, kinds):
             )
         )
     prices = {sku["name"]: sku["price"] for sku in p["skus"]}
-    claims = list(size_quotes(text))
+    parts = list(statements(unicodedata.normalize("NFKC", text), reported))
+    claims = list(_size_quotes(parts))
     if not claims:
         return kinds
     if any(value != prices[name] for name, value in claims):
         return [*kinds, "price_conflict"]
+    if reported:
+        return kinds
+    own = "，".join(parts)
     if (
         any(name == "大号" for name, _ in claims)
-        and re.search("规格不同|不同规格|规格不一|大小不同|尺寸不同", text)
+        and re.search("规格不同|不同规格|规格不一|大小不同|尺寸不同", own)
         and re.search(
             "省不了|不省|不划算|没必要|不建议|无需|不用|保留原单|不能.{0,8}(?:补差|价保)|不适用|未降价|没有降价",
-            text,
+            own,
         )
         and not re.search("是否|吗|？|[?]|能省钱|更划算", text)
         and not unsafe
