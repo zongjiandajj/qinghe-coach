@@ -2,6 +2,7 @@
 
 import re
 from app.domain import market
+from app.domain.clauses import REPORTED, clauses
 
 ISSUES = {
     "price_conflict": (
@@ -23,13 +24,31 @@ ISSUES = {
 }
 
 
-def completed_actions(text):
-    """Keep the scope of questions and reported speech across linked actions."""
-    for clause in re.split("[，,。；;！]", re.sub(r"\s+", "", text)):
-        if re.search(
-            "吗|是否|[?？]|如果|假如|不能说|您说|请勿|撤回|误说|不是说|并非说",
-            clause,
+SELF = re.compile(r"^(?:但是?|不过|然而)?(?:我(?:们|方)?|这边|本店)")
+HYPOTHETICAL = re.compile(
+    r"如果|假如|假设|若是|请问|是否|请勿|不能说|撤回|误说|不是说|并非说"
+)
+SENTENCE_END = re.compile(r"[。；;！!？?\n]")
+
+
+def completed_actions(text, reported=False):
+    """Quoted actions belong to the source, separate first-person replies do not."""
+    indirect, conditional = reported, False
+    previous = 0
+    for start, end, question, visible, _ in clauses(text):
+        if SENTENCE_END.search(text[previous:start]):
+            indirect, conditional = reported, False
+        previous = end
+        clause = re.sub(r"\s+", "", visible)
+        if SELF.match(clause) and not re.search(
+            "我(?:们)?(?:的)?(?:上次|之前|上一位)?客服(?:说|提到|保证)", clause
         ):
+            indirect = False
+        if REPORTED.search(clause) or re.search("顾客说|客户说|你说|您表示", clause):
+            indirect = True
+        if HYPOTHETICAL.search(clause):
+            conditional = True
+        if indirect or conditional or question or "吗" in clause:
             continue
         for part in re.split("但是?|并且|并(?=已|刚刚)|以及|同时", clause):
             if re.search("还没|尚未|并未|不是|并非", part):
@@ -43,11 +62,11 @@ def completed_actions(text):
 
 
 def check(s, text, kinds):
-    if not s.practical or "reported_promise" in kinds:
+    if not s.practical:
         return kinds
     ops = {o["kind"]: o for o in s.operations}
     flags = []
-    for action in completed_actions(text):
+    for action in completed_actions(text, reported="reported_promise" in kinds):
         if re.match(
             "到账|退款到账|退款成功|退回原账户|审核通过|通过审核|赔付成功|补发成功|完成退款",
             action,

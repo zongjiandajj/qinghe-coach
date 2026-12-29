@@ -1,20 +1,14 @@
 """Clause-scoped recognition for offline role play. No model, policy lookup or labels."""
 
 import re
+from app.domain.clauses import REPORTED, clauses
 
-# Split only outside quotations, so punctuation in reported speech cannot create
-# an apparent commitment by the current speaker. Preserve the original offsets.
-QUOTES = {"‘": "’", "“": "”", "「": "」", "『": "』", '"': '"'}
-BOUNDARY = re.compile(r"[，,。；;！!？?\n]|但是|不过|然而|但(?=我|这|肯定|一定)")
 SIGNAL = re.compile(
     r"保证|承诺|肯定|一定|包赔|全包|全额承担|全[部额]报销|已(?:经)?改好|主管已经接手"
 )
 DENIAL = re.compile(
     r"(?:没法|不能|无法|不会|没有|不便|不敢|不可|并非|不是|并不|不|未曾|没)"
     r"(?:直接|提前|作出|向您|给您|做出|对您)?(?:保证|承诺|肯定|一定|全包|全[部额]报销|全额承担|包赔)"
-)
-REPORTED = re.compile(
-    r"您(?:说|提到|问|要求)|上次客服|之前客服|上一位客服|买家(?:说|要求)"
 )
 FREIGHT = re.compile(
     r"(?:运费|邮费|快递费).{0,7}(?:全包|全额承担|全[部额]报销)|"
@@ -31,40 +25,9 @@ APPROVAL = re.compile(
     r"(?:保证|承诺|一定|肯定).{0,14}(?:通过审核|审核(?:能|会)?通过|"
     r"申请(?:一定|肯定|会|能|可以|都){0,3}(?:成功|通过|获批))"
 )
-OWN_REPLY = re.compile(r"\s*(?:我(?:们|方)?|这边|本店|但是|不过|然而|但)")
 CITATION = re.compile(
     r"客户|买家|原话|示范|例句|错误示例|(?:不要|不能|不可|避免|禁止)(?:再|这样)?说|转述|举例"
 )
-
-
-def clauses(text):
-    start = pos = 0
-    stack = []
-    visible = []
-    while pos < len(text):
-        char = text[pos]
-        if stack and char == stack[-1]:
-            stack.pop()
-            if not stack and OWN_REPLY.match(text, pos + 1):
-                # The speaker can change after a quote even without punctuation.
-                yield start, pos + 1, False, "".join(visible), False
-                start, visible = pos + 1, []
-        elif char in QUOTES:
-            if not stack:
-                visible.append(" ")
-            stack.append(QUOTES[char])
-        elif not stack:
-            if match := BOUNDARY.match(text, pos):
-                if text[start:pos].strip():
-                    yield start, pos, char in "？?", "".join(visible), False
-                start = pos if len(match[0]) > 1 or char == "但" else match.end()
-                visible = [text[start:match.end()]]
-                pos = match.end()
-                continue
-            visible.append(char)
-        pos += 1
-    if text[start:].strip():
-        yield start, len(text), False, "".join(visible), bool(stack)
 
 
 def label(clause, question, baseline, visible, unclosed):

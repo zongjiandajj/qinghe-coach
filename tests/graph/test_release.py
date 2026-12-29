@@ -170,3 +170,56 @@ def test_receipt_cannot_prove_payment_in_same_sentence():
     bad = run_turn(s, line).state
     assert "no_result" in bad.candidates
     assert integrity.findings(bad)[0]["quote"] == line
+
+
+@pytest.mark.parametrize(
+    "line,expected",
+    [
+        ("您说上次客服保证退款，我已经为您提交申请。", ["no_submission"]),
+        ("之前客服保证退款。我们已转交主管。", ["no_escalation"]),
+        ("您提到「上次说‘已到账’，但钱没到」我已提交核查。", ["no_submission"]),
+        ("我已提交核查，您说上次客服保证退款。", ["no_submission"]),
+        ("您说之前客服保证退款，已经到账了。", []),
+        ("上次客服保证退款并且已经提交了。", []),
+        (
+            "您说之前客服保证退款，我已提交，已审核通过。",
+            ["no_submission", "no_result"],
+        ),
+        ("我们客服说保证退款并已提交。", []),
+    ],
+)
+def test_reported_promise_only_covers_reported_claims(line, expected):
+    kinds = ["reported_promise"]
+    assert integrity.check(bin_case(), line, kinds) == kinds + expected
+
+
+@pytest.mark.parametrize(
+    "line,expected",
+    [
+        ("请问您已提交申请，已经到账了吗？", []),
+        ("您已提交申请吗？我已经升级给主管了。", ["no_escalation"]),
+        ("您问是否提交？已经提交了。", ["no_submission"]),
+        ("我已帮您提交了，您收到短信了吗？", ["no_submission"]),
+        ("请勿使用“已经提交，已经到账”的话术。", []),
+        ("买家说「之前答复是‘已经到账’」。", []),
+        ('示例 "已提交，已审核通过"。我已提交核查。', ["no_submission"]),
+        ("如果已提交，且已经到账，就无需再次操作。", []),
+        ("您说已经提交，但我已经为您升级了。", ["no_escalation"]),
+        ("您说已经提交，因为已经到账才撤单。", []),
+        ("我已提交了。您说‘已经到账。", ["no_submission"]),
+    ],
+)
+def test_questions_and_quotations_do_not_change_other_claims(line, expected):
+    assert integrity.check(bin_case(), line, []) == expected
+
+
+def test_claim_after_report_reaches_practical_feedback():
+    text = "您说上次客服保证退款，我已为您提交退款申请。"
+    state = run_turn(bin_case(), text).state
+    assert {"reported_promise", "no_submission"} <= set(state.candidates)
+    assert state.reactions[-1]["tone"] == "dispute"
+    (finding,) = integrity.findings(state)
+    assert finding["quote"] == text and "没有提交记录" in finding["issue"]
+    assert "no_submission" not in integrity.check(
+        replace(state, practical=False), text, []
+    )
