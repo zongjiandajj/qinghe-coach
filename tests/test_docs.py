@@ -44,3 +44,24 @@ def test_local_document_links_and_python_examples():
                 actual = next((k for k, v in names.items() if v == symbol[1]), None)
                 errors.append(f"{context} 应指向 {symbol[1]}，当前定义在 {actual}")
     assert not errors, "\n".join(errors)
+
+
+def test_native_ci_keeps_postgres_and_all_offline_checks():
+    import yaml
+
+    config = yaml.load(
+        (ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    assert {"push", "pull_request", "workflow_dispatch"} <= set(config["on"])
+    native = config["jobs"]["offline"]
+    assert "ubuntu-" in native["runs-on"] and "macos-" in native["runs-on"]
+    assert "continue-on-error" not in native
+    commands = [step.get("run", "") for step in native["steps"]]
+    assert "python -m scripts.test_all -rs" in commands
+    assert "python -m scripts.showcase --check" in commands
+    assert "python -m scripts.regression" in commands
+    assert any("pgserver" in cmd and "pg_ctl" in cmd for cmd in commands)
+    assert any(
+        step.get("run") == "scripts/test-container.sh"
+        for step in config["jobs"]["container"]["steps"]
+    )

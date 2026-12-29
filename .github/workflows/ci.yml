@@ -1,11 +1,15 @@
 name: Offline checks
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   offline:
-    # Pin x64 to keep native macOS coverage when the arm64 queue is saturated.
-    runs-on: macos-15-intel
+    # Pushes use the x86-64 pgserver wheel. Retain native macOS on PRs
+    # and manual verification without putting pushes in the Mac queue.
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'macos-15-intel' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -16,6 +20,15 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: python -m pip install -r requirements.txt
+      - name: Verify the bundled database before running the suite
+        run: |
+          python -m pip check
+          python - <<'PYTHON'
+          import importlib.util, pathlib, subprocess
+          root = pathlib.Path(importlib.util.find_spec("pgserver").origin).parent
+          for tool in ("initdb", "postgres", "pg_ctl"):
+              subprocess.run([root / "pginstall" / "bin" / tool, "--version"], check=True)
+          PYTHON
       - run: python -m scripts.test_all -rs
       - run: python -m scripts.showcase --check
       - run: python -m scripts.regression

@@ -12,7 +12,7 @@
 
 ## 实操回执回放
 
-运行 `python -m scripts.regression` 后查看 `receipts`。本机在 48 组内置合成案情上各执行 13 次草稿判断，624 次均符合预设。任一条多报、漏报或风险类型不符，命令以非零状态退出，并列出场景、变体、步骤、原话、预期与实得。GitHub Actions 同时在 macOS 与 Linux 容器执行此命令。
+运行 `python -m scripts.regression` 后查看 `receipts`。本机在 48 组内置合成案情上各执行 13 次草稿判断，624 次均符合预设。任一条多报、漏报或风险类型不符，命令以非零状态退出，并列出场景、变体、步骤、原话、预期与实得。GitHub Actions 在原生环境和 Linux 容器分别执行此命令。
 
 | 核对点 | 每组次数 | 判断依据 |
 | --- | ---: | --- |
@@ -23,11 +23,17 @@
 
 回放使用[模拟业务台](../scripts/receipt_replay.py)生成操作记录，调用与「核对草稿」相同的本地规则。每组开始时预先填齐买家已披露信息，不评估学员提问能力。固定句式和内置示范参与了开发，624 次判断只用于防止版本退化，不能视作 624 条独立客服对话或线上准确率。
 
+## GitHub 自动检查
+
+[Offline checks](../.github/workflows/ci.yml) 在每次推送时运行两个独立任务。一个用 Ubuntu x86-64 和 Python 3.11 安装完整依赖，先检查 pgserver 附带的三项数据库程序，再运行全部离线测试、体验班自检和回归。另一个构建 Linux 容器，使用镜像自带的 PostgreSQL，并验证服务健康状态。两个任务都要求检查通过。
+
+合并请求和手动运行会将原生任务切换至 Intel Mac，容器任务不变。需要核对 Mac 兼容性时，在 Actions → Offline checks 中选择 Run workflow 并指定分支。若原生任务在分配执行器前就被取消，无法从那次任务推断测试结果。可对照 Linux 任务与下面的本机复验记录。
+
 ## Docker 演示
 
 `docker compose up --build --wait` 在本机 8783 端口启动离线体验版。容器从 Python 3.11 Bookworm 构建环境复制 Python 和依赖，使用 PostgreSQL 16 Bookworm 提供的数据库程序，无需安装宿主机版 pgserver。仅映射本机 HTTP 端口，未挂载宿主机数据或密钥。GET /health 检查服务和数据库读权限，不验证云端或后台进程。实测环境为 Docker Desktop、Linux ARM64 容器。
 
-项目根目录执行 `scripts/test-container.sh` 可在独立 Linux 容器复跑离线套件和体验班自检。脚本构建当前代码，使用 Git 跟踪的测试和文档作为只读输入。默认 postgres 用户启动临时数据库，不发布端口，退出后移除测试容器。新建的测试文件需先加入 Git 才会被复制。可用 `COMPOSE_PROJECT_NAME=coach-check scripts/test-container.sh` 隔离开发环境。GitHub Actions 的 Ubuntu 任务执行相同检查，macOS 任务另验原生依赖。
+项目根目录执行 `scripts/test-container.sh` 可在独立 Linux 容器复跑离线套件和体验班自检。脚本构建当前代码，使用 Git 跟踪的测试和文档作为只读输入。默认 postgres 用户启动临时数据库，不发布端口，退出后移除测试容器。新建的测试文件需先加入 Git 才会被复制。可用 `COMPOSE_PROJECT_NAME=coach-check scripts/test-container.sh` 隔离开发环境。GitHub Actions 的容器任务执行相同检查。
 
 ## v1.0 本机验证
 
