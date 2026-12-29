@@ -327,3 +327,75 @@ def test_verified_exclusions_resolve_only_after_lookup(variant, line):
         replace(s, operations=[]), line, []
     )
     assert "consultation" not in market.check_explanation(s, line, ["promise"])
+
+
+def ticket_case():
+    s = replace(bin_case(), session_id="ab12cd34" + "0" * 24)
+    return desk.run(s, "submit", "T-53210", "核查商品规格", "站内消息")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "您的工单号为S-ABCDEF00，反馈渠道是站内消息。",
+        "回执编号：Ｓ－ＡＢ１２ＣＤ３５。",
+        "工单号S-AB12CD34，反馈渠道是售后记录。",
+        "我会通过原工单留言通知您。",
+        "工单已接单。",
+        "客服主管已经接手了。",
+        "您说工单号是S-AB12CD34，我查到工单号是S-AAAAAAAA。",
+    ],
+)
+def test_ticket_details_must_be_supported_at_this_turn(line):
+    s = ticket_case()
+    state = run_turn(s, line).state
+    assert "receipt_conflict" in state.candidates and state.status == "active"
+    assert state.reactions[-1]["tone"] == "dispute"
+    after = desk.run(state, "receive", "T-53210")
+    proof = integrity.findings(after)[0]["proof"]
+    assert "S-AB12CD34" in proof and "站内消息" in proof and "商品运营组" not in proof
+    assert score(after, Run(None))["items"]["resolution"]["score"] <= 10
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "回执编号是s-ab12cd34，后续会通过站内消息通知您。",
+        "您说工单号是S-ABCDE123，反馈渠道是售后记录。",
+        "工单号是S-AAAAAAAA吗？",
+        "工单号不是S-AAAAAAAA，正确的工单号是S-AB12CD34。",
+        "如果主管已经接手，您可以查看进度。",
+        "可以在售后记录查看退款凭证，后续反馈渠道为站内消息。",
+        "工单还没接单，正在等主管回复。",
+        "请勿使用“反馈渠道是售后记录”的说法。",
+    ],
+)
+def test_only_explicit_receipt_claims_trigger_disputes(line):
+    assert integrity.check(ticket_case(), line, []) == []
+
+
+def test_assignment_is_checked_against_the_latest_observed_step():
+    s = ticket_case()
+    assigned = desk.run(s, "receive", "T-53210")
+    assert integrity.check(assigned, "商品运营组已接单。", []) == []
+    assert integrity.check(assigned, "客服主管已接单。", []) == ["receipt_conflict"]
+    escalated = desk.run(s, "escalate", "T-53210")
+    assert integrity.check(escalated, "主管已接手。", []) == ["receipt_conflict"]
+    actual = desk.run(escalated, "receive", "T-53210")
+    assert integrity.check(actual, "主管已接手。", []) == []
+    assert integrity.check(actual, "商品运营组已接单。", []) == ["receipt_conflict"]
+    assert integrity.check(bin_case(), "工单号是S-AAAAAAAA。", []) == [
+        "receipt_conflict"
+    ]
+
+
+def test_disclosed_complaint_number_exists_before_new_submission():
+    spec = casebook.BOOK["C-41@1"]
+    card = casebook.instantiate(
+        dict(card_ref="C-41@1", scene=spec.scene, family=spec.family), 0, 53210
+    )
+    s = Session(
+        card=card, assisted=True, practical=True, disclosed=list(card["required"])
+    )
+    assert integrity.check(s, "您原工单号为Q-53210。", []) == []
+    assert integrity.check(s, "您原工单号为Q-53211。", []) == ["receipt_conflict"]

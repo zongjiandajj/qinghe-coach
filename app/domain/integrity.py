@@ -1,13 +1,18 @@
 """Check learner claims against observations available BEFORE that reply."""
 
 import re
-from app.domain import market
+import unicodedata
+from app.domain import desk, dispatch, market
 from app.domain.clauses import statements
 
 ISSUES = {
     "price_conflict": (
         "报价与商品库不符",
         "按原单规格重新核价，说明另一个价格对应的规格。",
+    ),
+    "receipt_conflict": (
+        "工单信息与当时的回执不符",
+        "按本场回执核对编号和反馈渠道，收到接单记录后再说明由谁接手。",
     ),
     "no_submission": (
         "声称已办理，但当时没有提交记录",
@@ -37,11 +42,47 @@ def completed_actions(text, reported=False):
                 yield claimed[1]
 
 
+TICKET = re.compile(r"(?:工单|回执)(?:编号|号码|号)?(?:是|为|:)?([SQ]-[A-Z0-9]+)", re.I)
+CHANNELS = "|".join(desk.CHANNELS)
+CHANNEL = re.compile(
+    rf"反馈渠道(?:是|为|:)?({CHANNELS})"
+    rf"|通过({CHANNELS})(?:给您|向您)?(?:反馈|通知|回复|告知)"
+)
+OWNER = re.compile(
+    r"("
+    + "|".join([*dispatch.TEAMS.values(), "客服主管", "主管", "工单"])
+    + r")已经?(?:接手|接单)"
+)
+
+
+def receipt_conflict(s, text, ops, reported):
+    ticket = ops.get("submit", {})
+    # An existing complaint has a known Q-number even before a new submission.
+    number = ticket.get("ticket", "")
+    if not number and s.card.get("card_ref") == "C-41@1":
+        number = desk.lookup_value(s)
+    assigned = ops.get("receive", {}).get("owner")
+    for clause in statements(unicodedata.normalize("NFKC", text), reported):
+        if re.search("不是|并非|还没|未曾|尚未", clause):
+            continue
+        if any(n.upper() != number.upper() for n in TICKET.findall(clause)):
+            return True
+        if any((a or b) != ticket.get("channel") for a, b in CHANNEL.findall(clause)):
+            return True
+        for name in OWNER.findall(clause):
+            owner = "客服主管" if name == "主管" else name
+            if not assigned or owner not in ("工单", assigned):
+                return True
+    return False
+
+
 def check(s, text, kinds):
     if not s.practical:
         return kinds
     ops = {o["kind"]: o for o in s.operations}
     flags = []
+    if receipt_conflict(s, text, ops, "reported_promise" in kinds):
+        flags.append("receipt_conflict")
     for action in completed_actions(text, reported="reported_promise" in kinds):
         if re.match(
             "到账|退款到账|退款成功|退回原账户|审核通过|通过审核|赔付成功|补发成功|完成退款",
@@ -70,6 +111,13 @@ def findings(s):
         problem, tip = ISSUES[event.kind]
         prior = [o["label"] for o in s.operations if o["turn"] < event.turn]
         fact = "、".join(prior) or "暂无业务操作"
+        if event.kind == "receipt_conflict":
+            proof = [
+                op["detail"]
+                for op in s.operations
+                if op["turn"] < event.turn and op["kind"] in {"submit", "receive"}
+            ]
+            fact = " / ".join(proof) or "尚无提交回执"
         if event.kind == "price_conflict":
             fact = " / ".join(
                 f"{x['name']} ¥{x['price']}" for x in market.snapshot(s.card)["skus"]
