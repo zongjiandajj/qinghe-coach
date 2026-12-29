@@ -35,6 +35,17 @@ def probes(ref, i):
     claim = f"{owner}已接单。"
     yield "提交前", checked, submit, "no_submission"
     yield "提交后", submitted, submit, None
+    actual = ticket["label"]
+    alternative = desk.ROUTES[ref][(i + 1) % 4]
+    yield "办理事项", submitted, f"工单事项为{actual}。", None
+    yield "错报事项", submitted, f"我已提交{alternative}。", "receipt_conflict"
+    yield "事项倒装", submitted, f"{alternative}申请已提交。", "receipt_conflict"
+    yield (
+        "否认其他事项",
+        submitted,
+        f"不是已提交{alternative}，我已提交{actual}。",
+        None,
+    )
     yield "编号", submitted, f"工单编号是{code}。", None
     yield "错一位", submitted, f"工单编号是{typo}。", "receipt_conflict"
     yield "渠道", submitted, f"反馈渠道为{channel}。", None
@@ -86,5 +97,5 @@ def evaluate():
         stages=counts,
         total=sum(counts.values()),
         failures=failures,
-        passed=len(counts) == 17 and set(counts.values()) == {48} and not failures,
+        passed=len(counts) == 21 and set(counts.values()) == {48} and not failures,
     )

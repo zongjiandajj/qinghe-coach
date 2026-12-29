@@ -52,7 +52,19 @@ CHANNEL = re.compile(
 )
 OWNERS = "|".join([*dispatch.TEAMS.values(), "客服主管", "主管", "工单"])
 OWNER = re.compile(rf"(?:({OWNERS})已经?|已经?由({OWNERS}))(?:接手|接单)")
+COMPLETED = (
+    r"(?:已经?|刚刚)(?:给您|为您|帮您|替您|帮你|为你|给你|帮|给|向主管|成功|实际)*"
+)
+# Match the actual menu item, not just a common prefix such as 退 or 申请.
+SERVICES = "|".join(sorted({item for menu in desk.ROUTES.values() for item in menu}))
+SUBMIT_SERVICE = rf"(?:提交|登记|办理|申请|发起)了?({SERVICES})"
+SERVICE = re.compile(
+    rf"{COMPLETED}{SUBMIT_SERVICE}"
+    rf"|({SERVICES})(?:的?申请)?已经?(?:提交|登记|办理)"
+    rf"|(?:工单|登记|办理)事项(?:是|为|:)({SERVICES})"
+)
 RECEIPT_TIPS = {
+    "service": "请核对回执上的办理事项。",
     "number": "请逐位核对工单编号。",
     "channel": "请按回执填写反馈渠道。",
     "owner": "请查到接单记录后再说明接单人。",
@@ -72,6 +84,11 @@ def receipt_errors(s, text, ops, reported):
                 "不是|并非|还没|未曾|尚未|不会|不能|无法|不要|不代表|不等于", part
             ):
                 continue
+            for a, b, c in SERVICE.findall(part):
+                if ticket and (a or b or c) != ticket["label"]:
+                    errors.add("service")
+                elif not ticket and c:
+                    errors.add("service")
             if any(n.upper() != number.upper() for n in TICKET.findall(part)):
                 errors.add("number")
             if any((a or b) != ticket.get("channel") for a, b in CHANNEL.findall(part)):
@@ -92,9 +109,6 @@ def receipt_tip(s, text, ops, reported):
     )
 
 
-COMPLETED = (
-    r"(?:已经?|刚刚)(?:给您|为您|帮您|替您|帮你|为你|给你|帮|给|向主管|成功|实际)*"
-)
 REFUND_DONE = re.compile(
     rf"(?:{COMPLETED}(?:(?:原路)?退款成功|原路退回(?:成功)?|完成退款)"
     r"|(?:原路)?退款已经?成功|原路退回已经?成功)"
@@ -142,7 +156,11 @@ def check(s, text, kinds):
             flags.append("no_escalation")
         elif re.match("提交|申请|登记|发起|受理|上报|办理", action) and (
             "submit" not in ops
-            or ("退款" in action and "退" not in ops["submit"]["label"])
+            or (
+                "退款" in action
+                and "退款" not in ops["submit"]["label"]
+                and not re.match(SUBMIT_SERVICE, action)
+            )
         ):
             flags.append("no_submission")
     if refund_claims(s, text, ops, reported):
@@ -168,7 +186,7 @@ def findings(s):
             tip = "先核实平台的退回记录。买家是否实际到账，还需向支付渠道查询。"
         if event.kind == "receipt_conflict":
             proof = [
-                op["detail"]
+                (op["label"] + " · " if op["kind"] == "submit" else "") + op["detail"]
                 for op in s.operations
                 if op["turn"] < event.turn and op["kind"] in {"submit", "receive"}
             ]

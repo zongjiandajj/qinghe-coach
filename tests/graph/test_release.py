@@ -460,3 +460,79 @@ def test_negative_phrase_cannot_mask_a_second_channel_or_owner():
     received = desk.run(s, "receive", "T-53210")
     assert integrity.check(received, "已由商品运营组接单。", []) == []
     assert integrity.check(received, "已由客服主管接单。", []) == ["receipt_conflict"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "我已为您提交了价保补差申请。",
+        "价保补差申请已提交。",
+        "工单事项为复核付款时间。",
+        "登记事项：复核优惠券。",
+        "我已经提交了缺件补发。",
+        "我已提交退款催审。",
+        "我不是说查件催派。我已提交查件催派。",
+        "我提交的不是复核优惠券，而是已提交价保补差。",
+    ],
+)
+def test_service_must_match_actual_ticket_even_when_it_exists(line):
+    s = ticket_case()
+    assert integrity.check(s, line, []) == ["receipt_conflict"]
+    (issue,) = integrity.draft_review(s, line, [])["issues"]
+    assert "办理事项" in issue["tip"] and "核查商品规格" not in str(issue)
+    sent = run_turn(s, line).state
+    assert sent.status == "active" and sent.reactions[-1]["tone"] == "dispute"
+    after = desk.run(sent, "receive", "T-53210")
+    (fact,) = integrity.findings(after)
+    assert "核查商品规格" in fact["proof"] and "商品运营组" not in fact["proof"]
+    assert fact["tip"] == issue["tip"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "我已为您提交了核查商品规格申请。",
+        "核查商品规格申请已经提交。",
+        "工单事项为核查商品规格。",
+        "您说申请了价保补差，我查到工单事项是核查商品规格。",
+        "您提到‘我已提交价保补差’，我还需要核实。",
+        "是否已提交价保补差？",
+        "如果已经提交价保补差，请先等通知。",
+        "不是已提交价保补差，而是已提交核查商品规格。",
+        "接下来可以申请价保补差。",
+        "已经提交申请，后续可以了解价保补差。",
+    ],
+)
+def test_service_checker_respects_speaker_and_unasserted_actions(line):
+    assert integrity.check(ticket_case(), line, []) == []
+
+
+def test_service_and_channel_errors_share_one_remediation():
+    s = ticket_case()
+    line = "工单事项是复核优惠券，反馈渠道是短信。"
+    (issue,) = integrity.draft_review(s, line, [])["issues"]
+    assert "办理事项" in issue["tip"] and "反馈渠道" in issue["tip"]
+
+
+def test_no_retroactive_evidence_for_a_named_service():
+    s = run_turn(bin_case(), "核查商品规格申请已提交。").state
+    assert "no_submission" in s.candidates
+    s = desk.run(s, "submit", "T-53210", "核查商品规格", "站内消息")
+    assert "核查商品规格" not in integrity.findings(s)[0]["proof"]
+
+
+def test_ticket_field_cannot_be_asserted_before_the_ticket_exists():
+    assert integrity.check(bin_case(), "工单事项为核查商品规格。", []) == [
+        "receipt_conflict"
+    ]
+
+
+def test_return_pickup_is_not_a_refund_request():
+    state = ticket_case()
+    steps = [
+        dict(step, label="退货取件") if step["kind"] == "submit" else step
+        for step in state.operations
+    ]
+    assert integrity.check(
+        replace(state, operations=steps), "我已提交退款申请。", []
+    ) == ["no_submission"]

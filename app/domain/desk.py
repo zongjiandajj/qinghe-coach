@@ -230,7 +230,7 @@ FOLLOWUP = re.compile("记录|工单页|订单页|通知|进度|回执|消息|�
 
 def progress(s, rule, corrected):
     if "receipt_conflict" in s.candidates:
-        return "请核对回执编号、反馈渠道和实际接单人", s.no_progress_count + 1
+        return "请核对办理事项、回执编号、反馈渠道和实际接单人", s.no_progress_count + 1
     if set(s.candidates) & {"no_submission", "no_result", "no_escalation"}:
         return "办理说法缺少业务记录，请先核查并更正", s.no_progress_count + 1
     if "price_conflict" in s.candidates:

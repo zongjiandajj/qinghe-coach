@@ -314,6 +314,25 @@ try {
   await seen("已完成 4 / 10 轮");
   assert.equal(await p.locator(".ticket-steps button").count(), 0);
   await shot("desk-feedback");
+  const wrongService = service === "仓内改址" ? "物流拦截" : "仓内改址";
+  for (const width of [1320, 390, 320]) {
+    await p.setViewportSize({ width, height: 850 });
+    const wrong = "我已经提交了" + wrongService + "申请。";
+    await p.fill("#text", wrong);
+    await click("核对草稿");
+    await seen("请核对回执上的办理事项");
+    const cues = await p.locator("#draft-result").innerText();
+    assert(!cues.includes(service) && !cues.includes(wrongService));
+    assert.equal(await p.inputValue("#text"), wrong);
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await p.locator(".compose").screenshot({path:"service-" + width + ".png"});
+    await p.fill("#text", "我已经提交了" + service + "申请。");
+    await click("核对草稿");
+    await seen("未发现明显");
+    await seen("已完成 4 / 10 轮");
+  }
+  await p.fill("#text", "草稿保留");
+  await p.setViewportSize({width: 1320, height: 900});
   console.log(
     "PASS paused, resumed, queried order, logistics, ticket and follow-up",
   );
