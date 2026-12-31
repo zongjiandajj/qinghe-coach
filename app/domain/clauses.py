@@ -49,7 +49,7 @@ HYPOTHETICAL = re.compile(
 SENTENCE_END = re.compile(r"[。；;！!？?\n]")
 
 
-def statements(text, reported=False):
+def statement_spans(text, reported=False):
     """Yield only the visible parts the learner is stating as facts."""
     indirect, conditional = reported, False
     previous = 0
@@ -68,4 +68,9 @@ def statements(text, reported=False):
             conditional = True
         if indirect or conditional or question or "吗" in clause:
             continue
+        yield start, end, clause
+
+
+def statements(text, reported=False):
+    for _, _, clause in statement_spans(text, reported):
         yield clause

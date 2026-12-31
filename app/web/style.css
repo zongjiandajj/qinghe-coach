@@ -2148,3 +2148,9 @@ button.score-cell:hover {
 #draft-result p { margin:0 0 8px; font-size:14px; line-height:1.6; }
 #draft-result b { display:block; }
 #draft-result small { color:inherit; }
+#draft-result .draft-locate {
+  display:block; margin-top:6px; padding:5px 10px;
+  background:#fff; color:#72401b; border:1px solid #e4bf92;
+  font-size:13px; min-height:34px; max-width:100%;
+}
+#draft-result .draft-locate:hover { background:#fff9ef; }

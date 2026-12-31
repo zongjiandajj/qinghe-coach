@@ -223,6 +223,23 @@ try {
     assert.equal(await p.locator("#r1").count(), 0);
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await p.locator(".compose").screenshot({path:"draft-" + width + ".png"});
+    const draft = "  您好🙂！我先核实“退款已到账”。仓库已拦截包裹。地址已经修改。";
+    await p.fill("#text",draft);
+    await click("核对草稿");
+    const locate = p.locator("#draft-result .draft-locate");
+    await locate.waitFor();
+    assert((await locate.innerText()).includes("2 处"));
+    for (const part of ["仓库已拦截包裹","地址已经修改","仓库已拦截包裹"]) {
+      await locate.click();
+      const selected = await p.locator("#text").evaluate(el => el.value.slice(el.selectionStart,el.selectionEnd));
+      assert.equal(selected,part);
+      assert.equal(await p.inputValue("#text"),draft);
+    }
+    assert.equal(await p.locator("#r1").count(), 0);
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await p.locator(".compose").screenshot({path:"locate-" + width + ".png"});
+    await p.locator("#text").press("Backspace");
+    assert(await p.locator("#draft-result").isHidden());
     const claim = "工单号S-ABCD1234，反馈渠道是短信，已由主管接手。";
     await p.fill("#text", claim);
     await click("核对草稿");

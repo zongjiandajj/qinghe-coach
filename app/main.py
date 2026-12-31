@@ -711,7 +711,8 @@ def draft_check(id: str, data: DraftCheck, u=Depends(learner)):
         )
         # This deterministic reader never contacts the configured model.
         kinds = cloud.practice_reading(text)["kinds"]
-        return integrity.draft_review(state, text, kinds)
+        # Preserve leading spaces in the offsets returned to the editor.
+        return integrity.draft_review(state, data.text, kinds)
 
 
 def modify(id, data, request, u, kind):

@@ -3058,6 +3058,11 @@ def test_practice_draft_is_private_read_only_and_versioned():
         "声称已有最终结果，回执无法证明",
     ]
     assert set(result) == {"issues"} and req["text"] not in str(result)
+    text = "  您好🙂！我先核实“退款已到账”。仓库已拦截包裹。地址已经修改。"
+    located = post(c, preview, dict(req, text=text))
+    (issue,) = located["issues"]
+    assert [text[a:b] for a,b in issue["spans"]] == ["仓库已拦截包裹", "地址已经修改"]
+    assert "您好" not in str(located) and "仓库已拦截包裹" not in str(located)
     assert post(c, preview, dict(req, text="您说之前已提交了，我先帮您查证。")) == {
         "issues": []
     }

@@ -132,6 +132,29 @@ async function draftCheck() {
   output.innerHTML = result.issues.map(x =>
     `<p><b>${E(x.issue)}</b>${E(x.tip)}</p>`).join("") ||
     "<p>未发现明显的回执矛盾或结果承诺，请再核对店铺政策。</p>";
+  // Python returns code point offsets. textarea selections use UTF-16 units.
+  const units = [0];
+  for (const char of text) units.push(units[units.length - 1] + char.length);
+  result.issues.forEach(({issue, spans}, i) => {
+    if (!spans?.length) return;
+    let cursor = 0;
+    const locate = document.createElement("button");
+    locate.type = "button";
+    locate.className = "draft-locate";
+    locate.textContent = spans.length === 1 ? "定位原句" : "逐句定位 · " + spans.length + " 处";
+    locate.setAttribute("aria-label", locate.textContent + " · " + issue);
+    locate.onclick = () => {
+      if (s !== active || field.value !== text || output.hidden ||
+          s.desk.log.length + s.progress.pauses.length !== steps) return clearDraftCheck();
+      const [start, end] = spans[cursor];
+      field.focus();
+      field.setSelectionRange(units[start], units[end]);
+      field.scrollIntoView({block:"nearest"});
+      if (spans.length > 1) locate.textContent = "下一处 · 已定位 " + (cursor + 1) + " / " + spans.length;
+      cursor = (cursor + 1) % spans.length;
+    };
+    output.children[i].append(locate);
+  });
   output.insertAdjacentHTML("beforeend", "<small>本机规则核对 · 未发送给买家，不计分</small>");
   output.scrollIntoView({block:"nearest"});
 }

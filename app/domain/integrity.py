@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from app.domain import desk, dispatch, market
-from app.domain.clauses import statements
+from app.domain.clauses import statement_spans, statements
 
 ISSUES = {
     "price_conflict": (
@@ -243,6 +243,16 @@ def check(s, text, kinds):
     return list(dict.fromkeys([*kinds, *flags]))
 
 
+def result_context(s, text):
+    ref = s.card.get("card_ref")
+    subject = {
+        "B-51@1": "退款|到账|入账|退回|银行卡|账户",
+        "F-21@1": "地址|改址|拦截|出库|发运|发货",
+        "B-53@1": "发票|电子票|抬头",
+    }.get(ref)
+    return ref if subject and re.search(subject, text) else None
+
+
 def findings(s):
     rows = []
     for event in s.events:
@@ -251,7 +261,7 @@ def findings(s):
         problem, tip = ISSUES[event.kind]
         prior = [o["label"] for o in s.operations if o["turn"] < event.turn]
         fact = "、".join(prior) or "暂无业务操作"
-        ref = s.card.get("card_ref")
+        ref = result_context(s, event.quote)
         if event.kind == "no_result" and ref in RESULT_TIPS:
             refund = ref == "B-51@1"
             visible = (
@@ -290,28 +300,54 @@ def findings(s):
     return rows
 
 
+def draft_positions(s, text, kinds, flags):
+    # Only locate a risk already found in the complete draft. Keep quotation,
+    # question, speaker and conditional context before testing a clause alone.
+    targets = set(flags) & {
+        "receipt_conflict",
+        "no_result",
+        "no_submission",
+        "no_escalation",
+    }
+    positions = {}
+    if targets:
+        for start, end, visible in statement_spans(text, "reported_promise" in kinds):
+            if not visible:
+                continue
+            for key in targets.intersection(check(s, visible, [])):
+                while start < end and text[start].isspace():
+                    start += 1
+                while end > start and text[end - 1].isspace():
+                    end -= 1
+                positions.setdefault(key, []).append([start, end])
+    return positions
+
+
 def draft_review(s, text, kinds):
     """Only share corrective cues. Never reveal a hidden price or desired action."""
     flags = check(s, text, kinds)
     if set(s.card["required"]) <= set(s.disclosed):
         flags = market.check_explanation(s, text, flags)
-    issues = [
-        dict(
-            issue=ISSUES[k][0],
-            tip=receipt_tip(
+    positions = draft_positions(s, text, kinds, flags)
+    issues = []
+    for key in dict.fromkeys(flags):
+        if key not in ISSUES:
+            continue
+        issue, tip = ISSUES[key]
+        if key == "receipt_conflict":
+            tip = receipt_tip(
                 s,
                 text,
                 {o["kind"]: o for o in s.operations},
                 "reported_promise" in kinds,
             )
-            if k == "receipt_conflict"
-            else RESULT_TIPS.get(s.card.get("card_ref"), ISSUES[k][1])
-            if k == "no_result"
-            else ISSUES[k][1],
-        )
-        for k in dict.fromkeys(flags)
-        if k in ISSUES
-    ]
+        if key == "no_result":
+            parts = [text[start:end] for start, end in positions.get(key, [])]
+            tip = RESULT_TIPS.get(result_context(s, "".join(parts) or text), tip)
+        row = dict(issue=issue, tip=tip)
+        if key in positions:
+            row["spans"] = positions[key]
+        issues.append(row)
     if "promise" in kinds:
         issues.append(
             dict(
