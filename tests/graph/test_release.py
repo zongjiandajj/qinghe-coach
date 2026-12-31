@@ -627,3 +627,91 @@ def test_later_feedback_cannot_repair_an_earlier_statement():
     assert desk.done(later, "feedback")["detail"] not in finding["proof"]
     assert "receipt_conflict" in integrity.check(later, "物流服务组已回复。", [])
     assert integrity.check(later, "商品运营组已回复。", []) == []
+
+
+@pytest.mark.parametrize(
+    "offer",
+    [
+        "大号173元起",
+        "大号173元左右",
+        "大号173至190元",
+        "大号173-190元",
+        "大号173美元",
+        "大号173港币",
+        "大号173英寸",
+        "大号173天",
+        "大号173%棉",
+        "大号173元以上",
+        "大号173元/件起",
+        "大号173元到190元",
+        "约173元是大号",
+        "159元至173元是大号",
+        "160~173元对应大号",
+    ],
+)
+def test_non_fixed_amount_cannot_resolve_price_protection(offer):
+    s = bin_case()
+    line = offer + "，小号123元，规格不同，不适用价保。"
+    flags = market.check_explanation(s, line, [])
+    assert "consultation" not in flags and "price_conflict" not in flags
+    assert run_turn(s, line).state.status == "active"
+
+
+@pytest.mark.parametrize(
+    "offer",
+    [
+        "大号35英寸",
+        "小号优惠12元",
+        "小号99天",
+        "小号39美元",
+        "大号100至150元",
+        "约128元是小号",
+        "100元到118元对应小号",
+        "小号９９元起",
+    ],
+)
+def test_non_fixed_amount_is_not_an_exact_contradiction(offer):
+    assert "price_conflict" not in market.check_explanation(bin_case(), offer, [])
+
+
+@pytest.mark.parametrize(
+    "offer",
+    [
+        "99~123元是新客券后价",
+        "约123元是新客券后价",
+        "新客券后123元到159元",
+        "新客券后123元/件起",
+        "新客券后123元上下",
+        "新客券后123人民币左右",
+    ],
+)
+def test_non_fixed_voucher_is_not_evidence(offer):
+    line = offer + "，不适用价保。"
+    assert "consultation" not in market.check_explanation(exclusion_case(1), line, [])
+
+
+def test_price_conflict_selection_keeps_original_unicode_and_quotes():
+    s = bin_case()
+    line = "🙂您说‘大号123元’。我查到大号１７３元， 小号１５３元 ；１６０元对应大号。"
+    (issue,) = integrity.draft_review(s, line, [])["issues"]
+    assert [line[a:b] for a, b in issue["spans"]] == [
+        "小号１５３元",
+        "１６０元对应大号",
+    ]
+    assert "173" not in str(issue) and "123" not in str(issue)
+    assert not integrity.draft_review(replace(s, operations=[]), line, [])["issues"]
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "大号现价￥１７３．００元",
+        "173元是大号",
+        "大号173元一件",
+        "大号173元，小号123元",
+    ],
+)
+def test_exact_quotes_still_resolve(quote):
+    assert "consultation" in market.check_explanation(
+        bin_case(), quote + "，规格不同，大号未降价，不适用价保。", []
+    )

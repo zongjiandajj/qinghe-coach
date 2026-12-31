@@ -109,6 +109,24 @@ _QUOTE = re.compile(
 )
 
 
+# A number can coincide with the catalogue amount while denoting a lower
+# bound, the end of a range, a measurement or a price in another currency.
+_UNCERTAIN_LEFT = re.compile(
+    r"(?:大约|约|大概|将近|不足|至少|最多|低至|不到|[~～—–+\-]|\d(?:元|块)?(?:到|至))$"
+)
+_UNCERTAIN_RIGHT = re.compile(
+    r"(?:人民币)?(?:/件|每件)?(?:起|左右|上下|以上|以下|以内|附近|至|到(?=¥?\d)|[~～—–+\-])"
+    r"|美元|美金|港币|港元|欧元|英镑|日元|天|小时|分钟|英寸|寸|码|折|%|[A-Za-z]"
+)
+
+
+def uncertain_amount(clause, match):
+    # Both patterns put the subject in front when group 1 participates.
+    if match[1]:
+        return bool(_UNCERTAIN_RIGHT.match(clause[match.end() :]))
+    return bool(_UNCERTAIN_LEFT.search(clause[: match.start()]))
+
+
 def size_quotes(text):
     yield from _size_quotes(statements(unicodedata.normalize("NFKC", text)))
 
@@ -119,6 +137,8 @@ def _size_quotes(parts):
         if re.search(r"不是|并非|原先|之前", clause):
             continue
         for quote in _QUOTE.finditer(clause):
+            if uncertain_amount(clause, quote):
+                continue
             name, value, reversed_value, reversed_name = quote.groups()
             yield name or reversed_name, Decimal(value or reversed_value)
 
@@ -150,9 +170,8 @@ def verified_exclusion(parts, variant, prices):
         quotes = []
         for clause in facts:
             for m in _COUPON_PRICE.finditer(clause):
-                if m[1] and re.match(
-                    r"起|左右|以上|以下|至|到\d|折|%|美元|港币|欧元|件|个|天|[A-Za-z~+-]",
-                    clause[m.end() :],
+                if uncertain_amount(clause, m) or (
+                    m[1] and clause[m.end() :].startswith(("件", "个"))
                 ):
                     return False
                 quotes.append(Decimal(m[1] or m[2]))

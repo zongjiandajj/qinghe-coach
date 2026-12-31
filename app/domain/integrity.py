@@ -304,6 +304,7 @@ def draft_positions(s, text, kinds, flags):
     # Only locate a risk already found in the complete draft. Keep quotation,
     # question, speaker and conditional context before testing a clause alone.
     targets = set(flags) & {
+        "price_conflict",
         "receipt_conflict",
         "no_result",
         "no_submission",
@@ -314,7 +315,10 @@ def draft_positions(s, text, kinds, flags):
         for start, end, visible in statement_spans(text, "reported_promise" in kinds):
             if not visible:
                 continue
-            for key in targets.intersection(check(s, visible, [])):
+            local = check(s, visible, [])
+            if "price_conflict" in targets:
+                local = market.check_explanation(s, visible, local)
+            for key in targets.intersection(local):
                 while start < end and text[start].isspace():
                     start += 1
                 while end > start and text[end - 1].isspace():
