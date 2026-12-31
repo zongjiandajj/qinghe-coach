@@ -65,6 +65,13 @@ def probes(ref, i):
     yield "错报回复人", final, f"{other}已回复。", "receipt_conflict"
     yield "未承诺回复", accepted, "如果工单已回复，请查收。", None
     yield "推断到账", final, "退款已经到账。", "no_result"
+    # Only the third B-51 fixture has a successful platform return. No
+    # variant supplies a settlement record from the buyer's payment channel.
+    platform = "平台已退款。"
+    yield "查单前退款", state, platform, "no_result"
+    yield "回执后退款", final, platform, None if (ref, i) == ("B-51@1", 2) else "no_result"
+    yield "推断退回银行卡", final, "款项已经退回您的银行卡。", "no_result"
+    yield "仅收到凭证", final, "您已收到退款短信。", None
     for stage, snapshot, receipt in (
         ("办理前示范", checked, None),
         ("提交后示范", submitted, ticket),
@@ -104,5 +111,5 @@ def evaluate():
         stages=counts,
         total=sum(counts.values()),
         failures=failures,
-        passed=len(counts) == 27 and set(counts.values()) == {48} and not failures,
+        passed=len(counts) == 31 and set(counts.values()) == {48} and not failures,
     )

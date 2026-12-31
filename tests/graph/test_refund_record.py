@@ -102,3 +102,69 @@ def test_mentors_can_relay_the_exact_receipt():
         s = list(states(index))[-1]
         sample = mentor.resolution(s, desk.done(s, "submit")).sample
         assert not integrity.check(s, sample, [])
+
+
+@pytest.mark.parametrize("index", range(4))
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "平台已退款。",
+        "这笔订单我已经为您退款了。",
+        "我刚刚给您退了款。",
+        "平台已完成了退款。",
+        "退款已经完成。",
+        "这笔钱已原路退还。",
+    ],
+)
+def test_platform_refund_paraphrases_require_observed_success(index, claim):
+    for step, s in enumerate(states(index)):
+        supported = index == 2 and step >= 1
+        assert integrity.check(s, claim, []) == ([] if supported else ["no_result"])
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "款项已经退回您的银行卡。",
+        "退款已退至原支付账户。",
+        "平台已经给您退款到账。",
+        "钱已到帐了。",
+        "款项刚刚转入了您的银行卡。",
+        "已退款至原账户。",
+        "钱已经退还到银行卡了。",
+        "我已经为您原路退回到账户。",
+        "您已经收到退款。",
+        "已退款并且钱已进账。",
+        "退款已经打到您卡里了。",
+        "已原路退回且已入帐。",
+    ],
+)
+def test_bank_credit_paraphrases_are_not_supported_by_platform_status(claim):
+    for s in states(2):
+        assert integrity.check(s, claim, []) == ["no_result"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "平台已退款失败。",
+        "平台已退款后才能查凭证。",
+        "您说钱已经退回银行卡了，我先核对。",
+        "如果退款已经完成，请向银行确认。",
+        "我没有说您已经收到退款。",
+        "不能确定钱已经退回银行卡。",
+        "我已收到退款申请。",
+        "已收到退款凭证，不代表款项已到帐。",
+        "我已收到退款进度通知。",
+        "退款已完成审核，等待打款。",
+        "已退款状态不代表您已收到退款。",
+        "退款完成后银行才会入账。",
+        "钱已经退还到银行卡了吗？",
+        "我已帮您查退款到账记录。",
+        "我已经为您核对了退款流水。",
+        "您已收到退款短信。",
+        "平台已原路退回成功后，仍需查询支付渠道。",
+    ],
+)
+def test_payment_notice_or_application_is_not_a_credit_claim(line):
+    assert integrity.check(refund(0), line, []) == []

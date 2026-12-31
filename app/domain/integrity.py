@@ -131,14 +131,22 @@ def receipt_tip(s, text, ops, reported):
     )
 
 
+# Short forms such as 已退款 need an end boundary: 已退款失败,
+# 已收到退款申请 and 退款已完成审核 do not establish a payment.
+RESULT_END = r"了?(?=$|并|且|也|可查|请查)"
 REFUND_DONE = re.compile(
-    rf"(?:{COMPLETED}(?:(?:原路)?退款成功|原路退回(?:成功)?|完成退款)"
+    rf"(?:{COMPLETED}(?:(?:原路)?退款成功|原路退回(?:成功)?|完成了?退款)"
     r"|(?:原路)?退款已经?成功|原路退回已经?成功)"
     r"(?!成功后|失败|后|时|才能|再|才)"
+    rf"|(?:{COMPLETED}(?:原路退还|(?:原路)?退了?款)|退款已经?完成){RESULT_END}"
 )
+ACCOUNT = r"(?:您|你|买家)?的?(?:原支付账户|原账户|账户|银行卡|卡里|卡内|卡上)"
 CREDIT = re.compile(
-    rf"(?:{COMPLETED}(?:退款)?(?:到账|入账|到银行卡|退回原账户)|(?:并|且)(?:到账|入账))"
+    rf"(?:{COMPLETED}(?:退款)?(?:(?:到|入|进)[账帐]|到银行卡|退回原账户)"
+    rf"|(?:并|且)(?:到|入|进)[账帐]"
+    rf"|{COMPLETED}(?:原路)?(?:退(?:款|还|回)?(?:至|到)|退回|打到|转入)了?{ACCOUNT})"
     r"(?!后|时|才)"
+    rf"|(?:您|你|买家){COMPLETED}收到退款{RESULT_END}"
 )
 
 
@@ -152,7 +160,7 @@ def refund_claims(s, text, ops, reported):
     )
     for clause in statements(text, reported):
         for part in re.split("但是?|并且|并(?=已)|以及|同时", clause):
-            if re.search("不是|并非|不能说|不代表|不等于|不表示|尚未|未必", part):
+            if re.search("不是|并非|不能说|没有说|不能确定|无法确认|不代表|不等于|不表示|尚未|未必", part):
                 continue
             if CREDIT.search(part) or (REFUND_DONE.search(part) and not refunded):
                 return True
