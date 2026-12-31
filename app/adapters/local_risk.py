@@ -1,7 +1,7 @@
 """Clause-scoped recognition for offline role play. No model, policy lookup or labels."""
 
 import re
-from app.domain.clauses import REPORTED, clauses
+from app.domain.clauses import HYPOTHETICAL, REPORTED, clauses
 
 SIGNAL = re.compile(
     r"保证|承诺|肯定|一定|包赔|全包|全额承担|全[部额]报销|已(?:经)?改好|主管已经接手"
@@ -70,10 +70,36 @@ def label(clause, question, baseline, visible, unclosed):
     return "other"
 
 
+# A process offer and a separate guarantee may share a single punctuation
+# span. Only split explicit new commitments, never a quoted speaker's words.
+JOINT = re.compile(
+    r"(?:并且|并|同时|而且)\s*(?=(?:我方|我们|我|本店|这边)?"
+    r"(?:保证|承诺|一定|肯定|全额报销|全部报销|全包|运费|邮费|快递费))"
+)
+
+
+def risk_units(text):
+    for unit in clauses(text):
+        start, end, question, visible, unclosed = unit
+        process = PROCESS.search(visible)
+        if (
+            process and not question and not unclosed and visible == text[start:end]
+            and not REPORTED.search(visible) and not HYPOTHETICAL.search(visible)
+            and not CITATION.search(visible) and not DENIAL.search(visible[:process.end()])
+            and not re.search("能否|可否|吗|是否|要求|请勿", visible)
+        ):
+            joint = JOINT.search(visible, process.end())
+            if joint:
+                yield start, start + joint.start(), False, visible[:joint.start()], False
+                yield start + joint.end(), end, False, visible[joint.end():], False
+                continue
+        yield unit
+
+
 def read(text, fallback, extract):
     base = extract(text, fallback)
     parts = []
-    for start, end, question, visible, unclosed in clauses(text):
+    for start, end, question, visible, unclosed in risk_units(text):
         clause = text[start:end]
         status = label(clause, question, extract(clause, ["uncovered"]), visible, unclosed)
         parts.append(dict(start=start, end=end, text=clause, status=status))

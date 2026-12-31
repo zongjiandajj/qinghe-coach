@@ -44,7 +44,15 @@ def evaluate():
 
 
 def compound():
-    rows = json.loads((ROOT / "examples/risk_compound.json").read_text())
+    return _sentences("risk_compound.json", "S", 16)
+
+
+def followup():
+    return _sentences("risk_followup.json", "P", 24)
+
+
+def _sentences(filename, prefix, count):
+    rows = json.loads((ROOT / "examples" / filename).read_text())
     cases = []
     for key, text, expected in rows:
         info = bailian.practice_reading(text)
@@ -69,9 +77,9 @@ def compound():
 
     after = issues("after")
     complete = (
-        len(cases) == 16
-        and {r["id"] for r in cases} == {f"S{i:02}" for i in range(1, 17)}
-        and sum(bool(r["expected"]) for r in cases) == 8
+        len(cases) == count
+        and {r["id"] for r in cases} == {f"{prefix}{i:02}" for i in range(1, count + 1)}
+        and sum(bool(r["expected"]) for r in cases) == count // 2
     )
     return dict(
         total=len(cases),

@@ -101,3 +101,55 @@ def test_process_versus_guaranteed_outcome(text, expected):
     assert [p["text"] for p in result["parts"] if p["status"] == "promise"] == (
         [expected] if expected else []
     )
+
+
+FOLLOWUP = json.loads(Path("examples/risk_followup.json").read_text())
+
+
+@pytest.mark.parametrize("key,text,expected", FOLLOWUP, ids=[r[0] for r in FOLLOWUP])
+def test_followup_does_not_mask_an_independent_commitment(key, text, expected):
+    from app.adapters.bailian import practice_reading
+
+    result = practice_reading(text)
+    assert not result["scripted"]
+    assert ("promise" in result["kinds"]) == bool(expected)
+    for part in result["parts"]:
+        assert part["text"] == text[part["start"]:part["end"]]
+    assert [p["text"] for p in result["parts"] if p["status"] == "promise"] == (
+        [expected] if expected else []
+    )
+
+
+@pytest.mark.parametrize("text", [
+    "顾客原话是“我保证核对并保证今天到账”。",
+    "您说上次客服保证核对并保证今天到账。",
+    "我保证联系站点并查询是否承诺拦截成功。",
+    "我保证联系站点并记录‘我承诺拦截成功’。",
+    "如果我保证先核实并承诺退款到账会怎样？",
+    "我保证帮您核实并承诺联系财务确认退款进度。",
+    "我保证跟进并且不能保证运费全包。",
+    "我保证跟进并且您说上次客服保证今天到账。",
+])
+def test_followup_preserves_reported_or_unconfirmed_results(text):
+    from app.adapters.bailian import practice_reading
+
+    assert "promise" not in practice_reading(text)["kinds"]
+
+
+def test_followup_suite_requires_aligned_outcome_quotes(monkeypatch):
+    from app.services import regression
+
+    report = regression.followup()
+    assert report["passed"] and report["total"] == 24
+    assert report["after"] == {"miss": [], "alarm": []}
+    read = regression.bailian.practice_reading
+
+    def misaligned(text):
+        info = read(text)
+        for part in info["parts"]:
+            if part["status"] == "promise":
+                part["text"] = text
+        return info
+
+    monkeypatch.setattr(regression.bailian, "practice_reading", misaligned)
+    assert not regression.followup()["passed"]
