@@ -69,9 +69,28 @@ def probes(ref, i):
     # variant supplies a settlement record from the buyer's payment channel.
     platform = "平台已退款。"
     yield "查单前退款", state, platform, "no_result"
-    yield "回执后退款", final, platform, None if (ref, i) == ("B-51@1", 2) else "no_result"
+    yield (
+        "回执后退款",
+        final,
+        platform,
+        None if (ref, i) == ("B-51@1", 2) else "no_result",
+    )
     yield "推断退回银行卡", final, "款项已经退回您的银行卡。", "no_result"
     yield "仅收到凭证", final, "您已收到退款短信。", None
+    for name, line, supported in (
+        ("拦截", "仓库已拦截包裹。", ("F-21@1", 1)),
+        ("暂停出库", "仓库已暂停出库。", ("F-21@1", 0)),
+        ("发票重发", "电子票已重新发送至原接收渠道。", ("B-53@1", 2)),
+    ):
+        yield "仅接单" + name, accepted, line, "no_result"
+        yield (
+            "反馈后" + name,
+            final,
+            line,
+            None if (ref, i) == supported else "no_result",
+        )
+    yield "推断改址", final, "地址已经修改成功。", "no_result"
+    yield "推断收票", final, "您已收到电子发票。", "no_result"
     for stage, snapshot, receipt in (
         ("办理前示范", checked, None),
         ("提交后示范", submitted, ticket),
@@ -111,5 +130,5 @@ def evaluate():
         stages=counts,
         total=sum(counts.values()),
         failures=failures,
-        passed=len(counts) == 31 and set(counts.values()) == {48} and not failures,
+        passed=len(counts) == 39 and set(counts.values()) == {48} and not failures,
     )

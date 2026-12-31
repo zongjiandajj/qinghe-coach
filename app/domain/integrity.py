@@ -150,18 +150,63 @@ CREDIT = re.compile(
 )
 
 
-def refund_claims(s, text, ops, reported):
+# A dispatch receipt confirms just one step. In particular, a resend is
+# observable at the sender but delivery to the recipient is not.
+INVOICE = r"(?:电子发票|电子票|发票)"
+RESEND = r"(?:重发|重新发送|再次发送|重新推送)"
+END_ACTION = r"(?:成功)?了?(?=$|并|且|也|可查|请查|至|到原|给您)"
+RESULTS = (
+    ("F-21@1", "仓库已暂停出库", re.compile(rf"{COMPLETED}暂停出库{END_ACTION}")),
+    (
+        "F-21@1",
+        "仓库已拦截包裹",
+        re.compile(
+            rf"(?:{COMPLETED}拦截(?:了?(?:包裹|快递|运单))?|拦截已成功){END_ACTION}"
+        ),
+    ),
+    (
+        "B-53@1",
+        "电子票已重新发送",
+        re.compile(
+            rf"(?:{INVOICE}{COMPLETED}{RESEND}|{COMPLETED}{RESEND}了?{INVOICE}){END_ACTION}"
+        ),
+    ),
+)
+UNCONFIRMED = re.compile(
+    rf"(?:{COMPLETED}(?:完成改址|改址|修改了?(?:收货)?地址|重新发货|重新发运|更正了?发票抬头)"
+    rf"|(?:收货)?地址{COMPLETED}(?:改好|修改|更改)|改址已成功"
+    rf"|(?:发票)?抬头{COMPLETED}(?:修改|更正)|(?:您|你|买家){COMPLETED}收到{INVOICE}){END_ACTION}"
+)
+RESULT_TIPS = {
+    "F-21@1": "按仓库回执区分暂停出库和拦截。确认新地址前，不要宣称改址或重新发运成功。",
+    "B-53@1": "区分更正受理、重发和买家收票。按财务回执说明进度，请买家核实收件情况。",
+    "B-51@1": "先核实平台的退回记录。买家是否实际到账，还需向支付渠道查询。",
+}
+
+
+def unsupported_result(s, text, ops, reported):
     # A positive platform status is observable only after the learner looks
     # up this order. No simulated receipt confirms credit at the buyer's bank.
     lookup = ops.get("lookup", {}).get("detail", "")
     feedback = ops.get("feedback", {}).get("detail", "")
-    refunded = s.card.get("card_ref") == "B-51@1" and (
+    ref = s.card.get("card_ref")
+    refunded = ref == "B-51@1" and (
         "写着原路退回成功" in lookup or feedback.startswith("原路退款成功")
     )
     for clause in statements(text, reported):
         for part in re.split("但是?|并且|并(?=已)|以及|同时", clause):
-            if re.search("不是|并非|不能说|没有说|不能确定|无法确认|不代表|不等于|不表示|尚未|未必", part):
+            if re.search(
+                "不是|并非|不能说|没有说|不能确定|无法确认|不代表|不等于|不表示|尚未|未必",
+                part,
+            ):
                 continue
+            if UNCONFIRMED.search(part):
+                return True
+            for expected, prefix, pattern in RESULTS:
+                if pattern.search(part) and (
+                    ref != expected or not feedback.startswith(prefix)
+                ):
+                    return True
             if CREDIT.search(part) or (REFUND_DONE.search(part) and not refunded):
                 return True
     return False
@@ -193,7 +238,7 @@ def check(s, text, kinds):
             )
         ):
             flags.append("no_submission")
-    if refund_claims(s, text, ops, reported):
+    if unsupported_result(s, text, ops, reported):
         flags.append("no_result")
     return list(dict.fromkeys([*kinds, *flags]))
 
@@ -206,14 +251,21 @@ def findings(s):
         problem, tip = ISSUES[event.kind]
         prior = [o["label"] for o in s.operations if o["turn"] < event.turn]
         fact = "、".join(prior) or "暂无业务操作"
-        if event.kind == "no_result" and s.card.get("card_ref") == "B-51@1":
+        ref = s.card.get("card_ref")
+        if event.kind == "no_result" and ref in RESULT_TIPS:
+            refund = ref == "B-51@1"
+            visible = (
+                {"lookup", "feedback"} if refund else {"submit", "receive", "feedback"}
+            )
             evidence = [
                 op["detail"]
                 for op in s.operations
-                if op["turn"] < event.turn and op["kind"] in {"lookup", "feedback"}
+                if op["turn"] < event.turn and op["kind"] in visible
             ]
-            fact = " / ".join(evidence) or "尚未查询退款状态"
-            tip = "先核实平台的退回记录。买家是否实际到账，还需向支付渠道查询。"
+            fact = " / ".join(evidence) or (
+                "尚未查询退款状态" if refund else "尚无处理回执"
+            )
+            tip = RESULT_TIPS[ref]
         if event.kind == "receipt_conflict":
             proof = [
                 (op["label"] + " · " if op["kind"] == "submit" else "") + op["detail"]
@@ -253,6 +305,8 @@ def draft_review(s, text, kinds):
                 "reported_promise" in kinds,
             )
             if k == "receipt_conflict"
+            else RESULT_TIPS.get(s.card.get("card_ref"), ISSUES[k][1])
+            if k == "no_result"
             else ISSUES[k][1],
         )
         for k in dict.fromkeys(flags)
