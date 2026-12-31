@@ -536,3 +536,94 @@ def test_return_pickup_is_not_a_refund_request():
     assert integrity.check(
         replace(state, operations=steps), "我已提交退款申请。", []
     ) == ["no_submission"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "工单已回复。",
+        "我已经收到处理回执。",
+        "处理组已经回复了。",
+        "已收到工单处理结果。",
+        "工单已收到回复。",
+        "商品运营组已给出处理结果。",
+        "工单还没办结，但工单已回复。",
+        "您说之前客服说已经回复，我查到工单已回复。",
+    ],
+)
+def test_reply_needs_feedback_not_just_assignment(line):
+    submitted = ticket_case()
+    received = desk.run(submitted, "receive", "T-53210")
+    final = desk.run(received, "feedback", "T-53210")
+    for stage in (submitted, received):
+        assert integrity.check(stage, line, []) == ["receipt_conflict"]
+        (issue,) = integrity.draft_review(stage, line, [])["issues"]
+        assert "处理回执" in issue["tip"]
+        assert "商品运营组" not in str(issue)
+    assert integrity.check(final, line, []) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "我已经为您登记进度提醒。",
+        "我已登记了跟进提醒。",
+        "进度提醒已登记。",
+        "进度提醒已经为您开启。",
+    ],
+)
+def test_progress_reminder_is_not_the_submission(line):
+    submitted = ticket_case()
+    followed = desk.run(submitted, "follow", "T-53210")
+    assert integrity.check(submitted, line, []) == ["receipt_conflict"]
+    assert integrity.check(followed, line, []) == []
+    assert integrity.check(desk.run(submitted, "receive", "T-53210"), line, []) == [
+        "receipt_conflict"
+    ]
+
+
+@pytest.mark.parametrize(
+    "line", ["我已申请主管升级。", "已申请升级，待主管确认。", "我已提交升级申请。"]
+)
+def test_upgrade_request_cannot_be_inferred_from_the_ticket(line):
+    s = ticket_case()
+    assert integrity.check(s, line, []) == ["no_escalation"]
+    escalated = desk.run(s, "escalate", "T-53210")
+    assert integrity.check(escalated, line, []) == []
+    assert integrity.check(escalated, "主管已接单。", []) == ["receipt_conflict"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "我还没有收到处理回执。",
+        "工单还没有回复。",
+        "我已收到提交回执。",
+        "我已登记工单。",
+        "您说工单已回复。",
+        "之前客服说‘进度提醒已登记’。",
+        "工单已回复了吗？",
+        "如果工单已回复，请查看站内消息。",
+        "收到处理回执后我会通知您。",
+        "我已登记进度提醒吗？",
+        "我不会说工单已回复。",
+        "我已提交申请，但未收到处理回执。",
+        "工单已回复后才能核对结果。",
+        "请确认工单是否已回复。",
+    ],
+)
+def test_reporting_questions_and_future_feedback_do_not_invent_disputes(line):
+    assert integrity.check(ticket_case(), line, []) == []
+
+
+def test_later_feedback_cannot_repair_an_earlier_statement():
+    s = desk.run(ticket_case(), "receive", "T-53210")
+    earlier = run_turn(s, "工单已回复，进度提醒已登记。").state
+    assert earlier.reactions[-1]["tone"] == "dispute"
+    later = desk.run(earlier, "feedback", "T-53210")
+    (finding,) = integrity.findings(later)
+    assert "处理回执" in finding["tip"] and "进度提醒" in finding["tip"]
+    assert "正在核查" in finding["proof"]
+    assert desk.done(later, "feedback")["detail"] not in finding["proof"]
+    assert "receipt_conflict" in integrity.check(later, "物流服务组已回复。", [])
+    assert integrity.check(later, "商品运营组已回复。", []) == []

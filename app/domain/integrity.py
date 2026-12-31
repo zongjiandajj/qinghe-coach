@@ -63,11 +63,24 @@ SERVICE = re.compile(
     rf"|({SERVICES})(?:的?申请)?已经?(?:提交|登记|办理)"
     rf"|(?:工单|登记|办理)事项(?:是|为|:)({SERVICES})"
 )
+# A submitted request, progress reminder, assignee, and processing reply are
+# separate observations. A receipt for submission alone proves none of the latter.
+REMINDER = re.compile(
+    rf"(?:{COMPLETED}(?:登记|开启|设置)了?(?:进度|跟进)提醒"
+    rf"|(?:进度|跟进)提醒{COMPLETED}(?:登记|开启|设置))(?!后|时|才能)"
+)
+REPLY = re.compile(
+    rf"(?:(?P<actor>{OWNERS}|处理组|处理人){COMPLETED}(?:回复|给出处理结果|收到回复)"
+    rf"|{COMPLETED}收到(?:工单)?(?:处理回执|处理结果|处理组的回复))(?!后|时|才能)"
+)
+UPGRADE = re.compile(r"升级|转交主管|申请(?:主管)?升级|提交了?升级申请")
 RECEIPT_TIPS = {
     "service": "请核对回执上的办理事项。",
     "number": "请逐位核对工单编号。",
     "channel": "请按回执填写反馈渠道。",
     "owner": "请查到接单记录后再说明接单人。",
+    "follow": "请核对进度提醒是否已登记。",
+    "feedback": "请查到处理回执后再告知买家已回复。",
 }
 
 
@@ -84,6 +97,15 @@ def receipt_errors(s, text, ops, reported):
                 "不是|并非|还没|未曾|尚未|不会|不能|无法|不要|不代表|不等于", part
             ):
                 continue
+            if "follow" not in ops and REMINDER.search(part):
+                errors.add("follow")
+            for reply in REPLY.finditer(part):
+                actor = reply["actor"]
+                if "feedback" not in ops:
+                    errors.add("feedback")
+                elif actor and actor not in {"工单", "处理人", "处理组"}:
+                    if ("客服主管" if actor == "主管" else actor) != assigned:
+                        errors.add("owner")
             for a, b, c in SERVICE.findall(part):
                 if ticket and (a or b or c) != ticket["label"]:
                     errors.add("service")
@@ -149,7 +171,7 @@ def check(s, text, kinds):
         if re.match("审核通过|通过审核|赔付成功|补发成功", action):
             flags.append("no_result")
         elif (
-            re.match("升级|转交主管", action)
+            UPGRADE.match(action)
             and "escalate" not in ops
             and ops.get("submit", {}).get("label") != "申请主管升级"
         ):
@@ -188,7 +210,9 @@ def findings(s):
             proof = [
                 (op["label"] + " · " if op["kind"] == "submit" else "") + op["detail"]
                 for op in s.operations
-                if op["turn"] < event.turn and op["kind"] in {"submit", "receive"}
+                if op["turn"] < event.turn
+                and op["kind"]
+                in {"submit", "follow", "escalate", "receive", "feedback"}
             ]
             fact = " / ".join(proof) or "尚无提交回执"
             ops = {o["kind"]: o for o in s.operations if o["turn"] < event.turn}

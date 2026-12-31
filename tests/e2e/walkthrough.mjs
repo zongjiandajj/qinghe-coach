@@ -301,15 +301,40 @@ try {
   await p.selectOption("#work-channel", "站内消息");
   await p.getByRole("button", { name: "创建服务工单" }).click();
   await seen("已登记，待处理");
+  const verifyStage = async (line, expected) => {
+    await p.fill("#text", line);
+    await click("核对草稿");
+    await seen(expected);
+    assert((await p.locator("#draft-result").innerText()).includes(expected));
+    assert.equal(await p.inputValue("#text"), line);
+    await seen("已完成 4 / 10 轮");
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  };
+  const progressClaim = "已为您登记进度提醒，工单已回复。";
+  for (const width of [1320, 390, 320]) {
+    await p.setViewportSize({ width, height: 850 });
+    await verifyStage(progressClaim, "请核对进度提醒");
+    assert((await p.locator("#draft-result").innerText()).includes("请查到处理回执"));
+    await p.locator(".compose").screenshot({path:"stage-" + width + ".png"});
+  }
+  await p.setViewportSize({width: 1320, height: 900});
   await click("登记跟进");
   await seen("已登记进度提醒");
+  assert(await p.locator("#draft-result").isHidden());
+  assert.equal(await p.inputValue("#text"), progressClaim);
+  await verifyStage(progressClaim, "请查到处理回执");
+  assert(!(await p.locator("#draft-result").innerText()).includes("请核对进度提醒"));
+  await p.fill("#text", "草稿保留");
   await shot("desk-receipt");
   await click("申请升级");
   await seen("待主管确认");
   await click("模拟推进 5 分钟 · 查看接单");
   await seen("已接单 · 处理中");
+  await verifyStage(progressClaim, "请查到处理回执");
   await click("模拟推进 15 分钟 · 查看回执");
   await seen("已收到模拟回执");
+  await verifyStage(progressClaim, "未发现明显");
+  await p.fill("#text", "草稿保留");
   assert.equal(await p.inputValue("#text"), "草稿保留");
   await seen("已完成 4 / 10 轮");
   assert.equal(await p.locator(".ticket-steps button").count(), 0);

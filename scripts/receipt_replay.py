@@ -57,6 +57,13 @@ def probes(ref, i):
     yield "否定渠道", submitted, f"我不会通过{wrong_channel}通知您。", None
     yield "倒装接单", accepted, f"已由{owner}接单。", None
     yield "未接单倒装", pending, f"已由{owner}接单。", "receipt_conflict"
+    reminder = "我已为您登记进度提醒。"
+    yield "未登记提醒", submitted, reminder, "receipt_conflict"
+    yield "已登记提醒", desk.run(submitted, "follow", number), reminder, None
+    yield "接单未回复", accepted, "工单已回复。", "receipt_conflict"
+    yield "处理组已回复", final, f"{owner}已回复。", None
+    yield "错报回复人", final, f"{other}已回复。", "receipt_conflict"
+    yield "未承诺回复", accepted, "如果工单已回复，请查收。", None
     yield "推断到账", final, "退款已经到账。", "no_result"
     for stage, snapshot, receipt in (
         ("办理前示范", checked, None),
@@ -97,5 +104,5 @@ def evaluate():
         stages=counts,
         total=sum(counts.values()),
         failures=failures,
-        passed=len(counts) == 21 and set(counts.values()) == {48} and not failures,
+        passed=len(counts) == 27 and set(counts.values()) == {48} and not failures,
     )
