@@ -1,3 +1,4 @@
+import { testHome } from "./home.mjs";
 // Local browser walkthrough. Test identity only, no external requests.
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
@@ -49,7 +50,7 @@ const mobile = async (name) => {
   await p.setViewportSize({ width: 1360, height: 980 });
 };
 try {
-  await p.goto("http://127.0.0.1:8771/#notebook");
+  await p.goto(testHome + "#notebook");
   await seen("还没有错题");
   await act("home");
   await p.locator(".hero [data-action=open]").click();

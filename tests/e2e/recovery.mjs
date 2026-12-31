@@ -1,3 +1,4 @@
+import { testHome } from "./home.mjs";
 // Exercise real server commits. Only transport loss is injected.
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ async function open() {
   const p = await context.newPage();
   p.setDefaultTimeout(10000);
   p.on("pageerror", e => errors.push(e.message));
-  await p.goto("http://127.0.0.1:8771/");
+  await p.goto(testHome);
   await p.locator(".hero button").first().click();
   await p.locator("#text").waitFor();
   return p;

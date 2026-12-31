@@ -1,3 +1,4 @@
+import { testHome } from "./home.mjs";
 // Local browser walkthrough. Test identity only, no external requests.
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
@@ -34,7 +35,7 @@ const mobile = async (name) => {
 };
 try {
   await p.goto(
-    (process.env.MONITOR_URL || "http://127.0.0.1:8771/") + "#incidents",
+    (process.env.MONITOR_URL || testHome) + "#incidents",
   );
   await seen("异常分布");
   await seen("重试成功");

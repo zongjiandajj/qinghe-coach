@@ -1,3 +1,4 @@
+import { testHome } from "./home.mjs";
 // Local browser walkthrough. Test identity only, no external requests.
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
@@ -43,7 +44,7 @@ const tap = async (k) => {
 };
 const openRow = () => p.locator('[data-id^="read:"]').first().click();
 try {
-  await p.goto("http://127.0.0.1:8771/#quality");
+  await p.goto(testHome + "#quality");
   await tap("enter");
   await seen("通过结论一致率");
   assert.equal(await p.locator(".qscenes button").count(), 6);

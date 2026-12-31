@@ -1,3 +1,4 @@
+import { testHome } from "./home.mjs";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -10,7 +11,7 @@ p.on("response", (r) => {
 });
 p.setDefaultTimeout(8500);
 try {
-  await p.goto("http://127.0.0.1:8771/");
+  await p.goto(testHome);
   const click = (a) =>
     p
       .locator("[data-action=" + a + "]")

@@ -10,25 +10,31 @@ root = Path(__file__).resolve().parents[1]
 folder = root / ".browser-test"
 folder.mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(prefix="test-ui-", dir=folder) as tmp:
-    with socket.socket() as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind(("127.0.0.1", 8771))
     env = dict(
-        os.environ, COACH_HOME=tmp, COACH_PORT="8771", PYTHONDONTWRITEBYTECODE="1"
+        os.environ, COACH_HOME=tmp, PYTHONDONTWRITEBYTECODE="1"
     )
     env.pop("DASHSCOPE_API_KEY", None)
+    for name in ("MONITOR_URL", "COACH_CONTAINER", "COACH_SHOWCASE"):
+        env.pop(name, None)
     module = (
         "scripts.showcase"
         if any(s in sys.argv for s in ("--cohorts", "--monitor"))
         else "scripts.serve"
     )
-    p = subprocess.Popen([sys.executable, "-m", module], cwd=root, env=env)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        env.update(COACH_PORT=str(port), COACH_TEST_LISTENER=str(sock.fileno()))
+        p = subprocess.Popen(
+            [sys.executable, "-m", module], cwd=root, env=env, pass_fds=(sock.fileno(),)
+        )
+    env.pop("COACH_TEST_LISTENER")
     try:
         for i in range(180):
             if p.poll() is not None:
                 raise RuntimeError("Cannot start test service")
             try:
-                with urlopen("http://127.0.0.1:8771/", timeout=1) as r:
+                with urlopen(f"http://127.0.0.1:{port}/", timeout=1) as r:
                     if r.status == 200:
                         break
             except URLError:

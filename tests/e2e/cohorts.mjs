@@ -1,3 +1,4 @@
+import { testHome } from "./home.mjs";
 // Local browser walkthrough. Test identity only, no external requests.
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
@@ -36,7 +37,7 @@ const mobile = async (name) => {
   await p.setViewportSize({ width: 1360, height: 980 });
 };
 try {
-  await p.goto("http://127.0.0.1:8771/#showcase");
+  await p.goto(testHome + "#showcase");
   await seen("春季客服新人班");
   assert.equal(await p.locator("article.classRow").count(), 4);
   assert.doesNotMatch(
@@ -102,7 +103,7 @@ try {
   assert.equal(await p.locator(".next-guide,.guide-switch").count(), 0);
   await mobile("exam-policy");
   assert.equal(await p.locator(".hints").count(), 0);
-  await p.goto("http://127.0.0.1:8771/#showcase");
+  await p.goto(testHome + "#showcase");
   await p.reload();
   await seen("春季客服新人班");
   await act("classNew");

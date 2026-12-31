@@ -1,3 +1,4 @@
+import { testHome } from "./home.mjs";
 // Local browser walkthrough. Test identity only, no external requests.
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
@@ -57,7 +58,7 @@ const focus = async (name) => {
   assert((await p.locator(".growth-chip").innerText()).includes(name));
 };
 try {
-  await p.goto("http://127.0.0.1:8771/#growth");
+  await p.goto(testHome + "#growth");
   await seen("还没有已发布");
   assert.equal(await p.locator(".growth-zero small").count(), 5);
   assert.equal(await p.locator(".growth-compare").count(), 0);

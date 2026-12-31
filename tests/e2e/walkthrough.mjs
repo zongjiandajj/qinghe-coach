@@ -1,3 +1,4 @@
+import { testHome } from "./home.mjs";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import assert from "node:assert/strict";
@@ -16,7 +17,7 @@ const click = async (text) =>
 const seen = async (text) =>
   p.getByText(text, { exact: false }).first().waitFor();
 try {
-  await p.goto("http://127.0.0.1:8771/");
+  await p.goto(testHome);
   await seen("我的任务");
   await shot("home");
   await p.setViewportSize({ width: 390, height: 844 });
@@ -452,7 +453,7 @@ try {
     0,
   );
   console.log("PASS authoring, test, publish, update, withdraw");
-  await p.goto("http://127.0.0.1:8771/#library");
+  await p.goto(testHome + "#library");
   await p.reload();
   await checkGroups();
   await p.selectOption("#role", "U-03");
@@ -482,7 +483,7 @@ try {
   );
   await shot("mentor-mobile");
   await p.setViewportSize({ width: 1320, height: 950 });
-  await p.goto("http://127.0.0.1:8771/#continue");
+  await p.goto(testHome + "#continue");
   await p.reload();
   await seen("已完成 1 / ");
   assert.equal(await p.inputValue("#text"), "我已写好的草稿");

@@ -82,11 +82,13 @@ python -m scripts.regression
 
 班级案例见 [班级测试](../tests/api/test_training.py#L2239)。两个不同幂等键同时为同一次未通过记录申请补考，一个返回 201，另一个返回 409。申请复核会使毕业人数从 1 回到 0，复核确认后恢复到 1。开考后如果必修被申诉，继续发送消息也会被拦截。
 
-浏览器验收需另装 Chrome 与 Node.js。本机使用 Node 24 和 Playwright 1.62.1。以下命令依次占用本机 8771 端口，截图保存在 `.browser-test/`。GitHub Actions 工作流包含 Python 测试、体验班自检、承诺风险回归、容器构建与健康检查，远程运行结果以实际仓库为准。
+浏览器验收需另装 Chrome 与 Node.js。本机使用 Node 24 和 Playwright 1.62.1。以下命令各自申请本机临时端口，测试服务直接接管已绑定的端口，避免误连日常服务，截图保存在 `.browser-test/`。GitHub Actions 工作流包含 Python 测试、体验班自检、承诺风险回归、容器构建与健康检查，远程运行结果以实际仓库为准。
 
 ```bash
 npm install --no-save --no-package-lock playwright@1.62.1
 python -m scripts.test_browser
+python -m scripts.test_browser --release
+python -m scripts.test_browser --recovery
 python -m scripts.test_browser --growth
 python -m scripts.test_browser --tutor
 python -m scripts.test_browser --quality

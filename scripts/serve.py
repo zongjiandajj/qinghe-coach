@@ -19,14 +19,23 @@ def main():
         if "--open" in sys.argv:
             webbrowser.open(url)
         return
-    sock = socket.socket()
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     bind = (
         "0.0.0.0"
         if os.getenv("COACH_CONTAINER") == "1" and os.getenv("COACH_SHOWCASE") == "1"
         else "127.0.0.1"
     )
-    sock.bind((bind, port))
+    # Browser tests hold their loopback port across the process handoff.
+    descriptor = os.environ.pop("COACH_TEST_LISTENER", None)
+    if descriptor is None:
+        sock = socket.socket()
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((bind, port))
+    else:
+        sock = socket.socket(fileno=int(descriptor))
+        sock.set_inheritable(False)
+        if bind != "127.0.0.1" or sock.getsockname() != (bind, port):
+            sock.close()
+            raise RuntimeError("Unexpected browser test listener")
     cluster()
     migrate()
     seed()
