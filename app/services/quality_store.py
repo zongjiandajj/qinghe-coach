@@ -202,6 +202,9 @@ def once():
             out = {"error": "WITHDRAWN"}
         elif r.token:
             out = {"error": "INTERRUPTED"}
+        elif not q.clean(r.frozen):
+            # A rejected input is not a billable model attempt.
+            out = {"error": "SENSITIVE_INPUT"}
         elif arm_id(arm) != r.config["versions"][side]:
             out = {"error": "VERSION_CHANGED"}
         else:

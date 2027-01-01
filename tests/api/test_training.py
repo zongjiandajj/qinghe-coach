@@ -1967,6 +1967,11 @@ def test_v11_import_rejects_sensitive_invalid_and_duplicate():
         ],
         reference=qa_grade(),
     )
+    post(
+        c, "quality/import",
+        dict(rows=[qa_doc(), dict(labeled, opening="电话 １３９－００００－００００")]),
+        code=422,
+    )
     bad = dict(labeled, reference=dict(qa_grade(), turn=5))
     post(c, "quality/import", dict(rows=[qa_doc(), bad]), code=422)
     post(

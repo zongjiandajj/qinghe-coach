@@ -375,6 +375,7 @@ function qaEvidence(out, side) {
       E(
         err[out.error] ||
           {
+            SENSITIVE_INPUT: "检测到敏感信息，未发送。请脱敏后重新导入。",
             BAD_QUOTE: "找不到对应轮的唯一原话",
             INVALID_MARK: "分数或标注不合规",
             NO_ORIGINAL: "原初评缺证",

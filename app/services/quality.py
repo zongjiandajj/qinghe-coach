@@ -1,6 +1,6 @@
 """Fixed-transcript quality checks. Prediction never receives a reference label."""
 
-import json, re, hashlib, time
+import json, re, hashlib, time, unicodedata
 from typing import Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.services.scoring import DIMENSIONS, LEVELS
@@ -106,12 +106,18 @@ def digest(data):
     ).hexdigest()
 
 
+SENSITIVE = re.compile(
+    r"sk-[a-z0-9_.-]{8,}|(?<!\d)1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)"
+    r"|\d{17}[\dx]|[\w.+-]+@[\w.-]+\.\w+|\x00|[\ud800-\udfff]",
+    re.I,
+)
+
+
 def clean(value):
-    return not re.search(
-        r"sk-[a-zA-Z0-9_.-]{8,}|(?<!\d)1[3-9]\d{9}(?!\d)|\d{17}[\dxX]|[\w.+-]+@[\w.-]+\.\w+|\x00|[\ud800-\udfff]",
-        json.dumps(value, ensure_ascii=False).replace("\\u0000", chr(0)),
-        re.I,
-    )
+    # Normalize a disposable copy only. Transcript and evidence offsets stay literal.
+    text = unicodedata.normalize("NFKC", json.dumps(value, ensure_ascii=False))
+    text = re.sub(r"[\u200b-\u200d\ufeff]", "", text)
+    return not SENSITIVE.search(text.replace("\\u0000", chr(0)))
 
 
 def fingerprint(doc):
@@ -294,6 +300,9 @@ def predict(doc, arm, stored=None):
         return stored or {"error": "NO_ORIGINAL"}
     if arm["engine"] != "cloud":
         return rules(doc, arm["engine"])
+    # Recheck frozen imports as well as new ones before any hosted grading.
+    if not clean(doc):
+        return {"error": "SENSITIVE_INPUT"}
     cfg = bailian.config()
     if not cfg:
         return {"error": "CLOUD_REQUIRED"}
