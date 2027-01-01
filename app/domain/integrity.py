@@ -158,7 +158,33 @@ END_ACTION = r"(?:成功)?了?(?=$|并|且|也|可查|请查|至|到原|给您)"
 REPLACEMENT = r"(?:换新件|换货件|新件|补发件|补寄件|补发的商品|补寄的商品)"
 SHIPPED = r"(?:寄出|出库|发出|发货|发运)"
 NEW_WAYBILL = r"新(?:运单|快递单|物流单)号?"
+PICKUP_CODE = r"(?:柜机)?取件码"
+PARCEL = r"(?:包裹|快递)"
+POD = r"(?:门口)?投递(?:凭证|照片)"
 RESULTS = (
+    (
+        "B-54@1",
+        "已核对柜机投递记录，取件码已向原收件渠道重发",
+        re.compile(
+            rf"(?:{PICKUP_CODE}{COMPLETED}(?:向原收件渠道)?{RESEND}"
+            rf"|{COMPLETED}{RESEND}了?{PICKUP_CODE}){END_ACTION}"
+        ),
+    ),
+    (
+        "B-54@1",
+        "驿站已接单核对入库记录",
+        re.compile(rf"驿站{COMPLETED}接单核对入库记录{END_ACTION}"),
+    ),
+    (
+        "B-54@1",
+        "已调取门口投递凭证",
+        re.compile(rf"(?:{COMPLETED}调取了?{POD}|{POD}{COMPLETED}调取){END_ACTION}"),
+    ),
+    (
+        "B-54@1",
+        "异常代收查件已受理",
+        re.compile(rf"异常代收(?:查件|核查){COMPLETED}受理{END_ACTION}"),
+    ),
     (
         "B-52@1",
         "仓库复查确认应发 4 条、实发 3 条",
@@ -192,6 +218,13 @@ RESULTS = (
         ),
     ),
 )
+# A delivery scan and a sender-side resend do not prove receipt by the buyer.
+PARCEL_OUTCOME = re.compile(
+    rf"(?:(?:您|你|买家)(?:本人)?{COMPLETED}(?:收到(?:了)?(?:{PICKUP_CODE}|{PARCEL})"
+    rf"|取件|取走了?{PARCEL})|{COMPLETED}(?:找到|找回)了?{PARCEL}"
+    rf"|{PARCEL}{COMPLETED}(?:找回|找到|确认遗失|确认丢失)"
+    rf"|(?:承运方|驿站|快递公司){COMPLETED}确认赔付){END_ACTION}"
+)
 UNCONFIRMED = re.compile(
     rf"(?:{REPLACEMENT}也?{COMPLETED}{SHIPPED}|{COMPLETED}{SHIPPED}了?{REPLACEMENT}"
     rf"|{COMPLETED}(?:补发|补寄)(?:了?(?:1条|一条))?"
@@ -204,6 +237,7 @@ RESULT_TIPS = {
     "B-52@1": "先看仓库复查是否确认少发。登记补发后仍需等待出库，不能提前报出寄件或运单结果。",
     "B-56@1": "区分换货受理、旧件验收与新件出库。只有生成新运单后才能请买家查单。",
     "F-21@1": "按仓库回执区分暂停出库和拦截。确认新地址前，不要宣称改址或重新发运成功。",
+    "B-54@1": "区分取件码重发、投递凭证和本人取件。请买家核实是否收到，查件受理不能证明找到包裹或确认赔付。",
     "B-53@1": "区分更正受理、重发和买家收票。按财务回执说明进度，请买家核实收件情况。",
     "B-51@1": "先核实平台的退回记录。买家是否实际到账，还需向支付渠道查询。",
 }
@@ -225,9 +259,14 @@ def unsupported_result(s, text, ops, reported):
                 part,
             ):
                 continue
+            asking = re.match(r"(?:请|麻烦|能否)(?:您)?(?:帮忙)?(?:确认|核实|核对)", part)
+            if PARCEL_OUTCOME.search(part) and not asking:
+                return True
             if UNCONFIRMED.search(part):
                 return True
             for expected, prefix, pattern in RESULTS:
+                if expected == "B-54@1" and asking:
+                    continue
                 if pattern.search(part) and (
                     ref != expected or not feedback.startswith(prefix)
                 ):
@@ -275,6 +314,7 @@ def result_context(s, text):
         "B-56@1": "换新|换货|旧件|新件|新运单|新快递单|新物流单",
         "B-51@1": "退款|到账|入账|退回|银行卡|账户",
         "F-21@1": "地址|改址|拦截|出库|发运|发货",
+        "B-54@1": "取件|投递|代收|包裹|快递|驿站|赔付",
         "B-53@1": "发票|电子票|抬头",
     }.get(ref)
     return ref if subject and re.search(subject, text) else None

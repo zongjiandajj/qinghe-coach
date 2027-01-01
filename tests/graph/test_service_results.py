@@ -128,3 +128,57 @@ def test_replacement_cannot_be_inferred_from_a_receipt(ref, index, claim):
 )
 def test_replacement_not_asserted(text):
     assert not integrity.check(snapshots("B-52@1", 1)[0], text, [])
+
+
+@pytest.mark.parametrize("index", range(4))
+@pytest.mark.parametrize("match,claim", [
+    (0, "柜机取件码已经重发。"),
+    (0, "承运方已为您重新发送取件码。"),
+    (0, "取件码已向原收件渠道重发。"),
+    (1, "驿站已接单核对入库记录。"),
+    (2, "已调取门口投递凭证。"),
+    (2, "投递照片已调取。"),
+    (3, "异常代收查件已受理。"),
+])
+def test_missing_parcel_result_only_in_matching_branch(index, match, claim):
+    before, after = snapshots("B-54@1", index)
+    assert integrity.check(before, claim, []) == ["no_result"]
+    assert integrity.check(after, claim, []) == ([] if index == match else ["no_result"])
+    assert not integrity.check(after, desk.done(after, "feedback")["detail"], [])
+
+
+@pytest.mark.parametrize("index,claim", [
+    (0, "取件码已重发，您已收到取件码。"),
+    (0, "您已经取走包裹了。"),
+    (0, "您已取件。"),
+    (1, "驿站已经找到包裹。"),
+    (1, "包裹已确认遗失。"),
+    (2, "已调取投递照片，您本人已收到包裹。"),
+    (3, "承运方已确认赔付。"),
+    (3, "快递已经找回。"),
+])
+def test_missing_parcel_does_not_prove_receipt_or_payment(index, claim):
+    _, after = snapshots("B-54@1", index)
+    assert integrity.check(after, claim, []) == ["no_result"]
+
+
+@pytest.mark.parametrize("line", [
+    "您已收到取件码了吗？", "我帮您核实是否已取件。", "如果已找到包裹，请告知。",
+    "您说上次客服表示包裹已确认遗失。", "承运方尚未确认赔付。", "我已申请重发取件码。",
+    "请查收取件码。", "您已收到取件码后即可取件。", "驿站已接收核查请求。",
+    "请帮忙确认取件码已重发。", "取件码已经重发申请提交中。", "请确认您已收到取件码。", "快递显示已签收。",
+])
+def test_missing_parcel_questions_requests_and_quotes(line):
+    before, _ = snapshots("B-54@1", 0)
+    assert "no_result" not in integrity.check(before, line, [])
+
+
+def test_pickup_code_tip_uses_only_available_evidence():
+    before, after = snapshots("B-54@1", 0)
+    text = "您好，取件码已重发。"
+    issue, = integrity.draft_review(before, text, [])["issues"]
+    assert "取件码" in issue["tip"]
+    state = record_events(replace(before, candidates=integrity.check(before, text, [])), text)
+    later = dict(desk.done(after, "feedback"), turn=state.rev + 2)
+    finding, = integrity.findings(replace(state, operations=[*before.operations, later]))
+    assert "已接单" in finding["proof"] and later["detail"] not in finding["proof"]

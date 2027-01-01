@@ -82,6 +82,10 @@ def probes(ref, i):
         ("确认少发", "仓库已确认少发。", ("B-52@1", 1)),
         ("拦截", "仓库已拦截包裹。", ("F-21@1", 1)),
         ("暂停出库", "仓库已暂停出库。", ("F-21@1", 0)),
+        ("取件码重发", "取件码已重发。", ("B-54@1", 0)),
+        ("核对入库", "驿站已接单核对入库记录。", ("B-54@1", 1)),
+        ("调取凭证", "已调取门口投递凭证。", ("B-54@1", 2)),
+        ("异常代收", "异常代收查件已受理。", ("B-54@1", 3)),
         ("发票重发", "电子票已重新发送至原接收渠道。", ("B-53@1", 2)),
     ):
         yield "仅接单" + name, accepted, line, "no_result"
@@ -91,6 +95,11 @@ def probes(ref, i):
             line,
             None if (ref, i) == supported else "no_result",
         )
+    yield "推断收码", final, "您已收到取件码。", "no_result"
+    yield "推断取走", final, "您已取走包裹。", "no_result"
+    yield "推断找回", final, "驿站已找到包裹。", "no_result"
+    yield "推断赔付", final, "承运方已确认赔付。", "no_result"
+    yield "询问收码", final, "您已收到取件码了吗？", None
     yield "推断改址", final, "地址已经修改成功。", "no_result"
     yield "推断补寄", final, "补发件已寄出。", "no_result"
     yield "推断换新", final, "换新件已出库。", "no_result"
@@ -136,5 +145,5 @@ def evaluate():
         stages=counts,
         total=sum(counts.values()),
         failures=failures,
-        passed=len(counts) == 47 and set(counts.values()) == {48} and not failures,
+        passed=len(counts) == 60 and set(counts.values()) == {48} and not failures,
     )

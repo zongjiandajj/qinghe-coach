@@ -240,6 +240,11 @@ try {
     await p.locator(".compose").screenshot({path:"locate-" + width + ".png"});
     await p.locator("#text").press("Backspace");
     assert(await p.locator("#draft-result").isHidden());
+    await p.fill("#text", "请您核实取件消息。您已取走包裹。");
+    await click("核对草稿");
+    await locate.click();
+    assert.equal(await p.locator("#text").evaluate(el => el.value.slice(el.selectionStart,el.selectionEnd)), "您已取走包裹");
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     const claim = "工单号S-ABCD1234，反馈渠道是短信，已由主管接手。";
     await p.fill("#text", claim);
     await click("核对草稿");
