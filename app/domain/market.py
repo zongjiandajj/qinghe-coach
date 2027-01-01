@@ -154,17 +154,34 @@ _COUPON_PRICE = re.compile(
     + r"(?:是|为|才是|属于)"
     + _VOUCHER
 )
-_PAID_DAYS = re.compile(r"(?:距(?:离)?)?付款(?:已经|已|了|过去)?(\d+|十)天")
+# A refusal to accept a return is not a price-protection decision. Only
+# support a completed conclusion, not a quoted rule or a sentence fragment.
+_PROTECTION = r"(?:价保|价格保护)"
+_DENIAL = re.compile(
+    rf"(?:(?:不适用|不符合|不支持|不能|无法)(?:申请|办理|享受)?{_PROTECTION}(?:的?条件|规则)?"
+    rf"|{_PROTECTION}(?:不适用|不支持|不能申请)"
+    r"|(?:不能|无法|不支持)(?:给您|为您|申请)?补差(?:价|额)?)"
+    r"(?:了|哦|呢)?(?=$|因此|所以|也|且|并)"
+)
+_REVERSED = re.compile(
+    rf"(?<![不未])(?:适用|符合|支持|可以|能)(?:申请|享受)?{_PROTECTION}"
+    r"|(?<![不未])(?:能|可以|支持)(?:申请)?补差|不代表|未必|不确定|不一定"
+)
+_PAID_DAYS = re.compile(r"(?:距(?:离)?)?付款(?:已经|已|了|过去)?满?(\d+|十)天")
+_EXPIRED = re.compile(
+    rf"^(?:已?{_PAID_DAYS.pattern}了?)?"
+    rf"(?:因此|所以|本单|这单)?(?:已|已经|确实|确已)?(?:超过|超出)了?(?:7|七)天"
+    rf"(?:的?(?:{_PROTECTION}(?:期|期限|时限)?|期限|时限))?了?"
+    r"(?=$|因此|所以|不适用|不能|无法)"
+)
 
 
 def verified_exclusion(parts, variant, prices):
-    """Bind the learner's evidence to the promotion or payment, then check the decision."""
-    facts = [
-        clause
-        for clause in parts
-        if not re.search("不是|并非|不一定|没(?:有)?超过|未超过|不超过", clause)
-    ]
-    if not any(re.search("不适用|不符合|不能补差|无法补差|不支持", c) for c in facts):
+    """Bind a final price-protection decision to this order's evidence."""
+    if any(_REVERSED.search(c) for c in parts):
+        return False
+    facts = [c for c in parts if not re.search("不是|并非|不能说|不等于", c)]
+    if not any(_DENIAL.search(c) for c in facts):
         return False
     if variant == 1:
         quotes = []
@@ -176,17 +193,27 @@ def verified_exclusion(parts, variant, prices):
                     return False
                 quotes.append(Decimal(m[1] or m[2]))
         return bool(quotes) and all(v == prices["advertised"] for v in quotes)
-    days = [
-        10 if value == "十" else int(value)
-        for c in facts
-        for value in _PAID_DAYS.findall(c)
-    ]
-    return (
-        bool(days)
-        and all(d == prices["paid_days"] for d in days)
-        and prices["paid_days"] > 7
-        and any(re.search("超过(?:了)?(?:7|七)天", c) for c in facts)
-    )
+    if prices["paid_days"] <= 7:
+        return False
+    elapsed = False
+    for clause in facts:
+        if re.search("没(?:有)?超过|未超过|不超过|未满|没满", clause):
+            return False
+        for match in _PAID_DAYS.finditer(clause):
+            if re.search(
+                "没|未|预计|约|可能|不到|不足|假设", clause[: match.start()]
+            ):
+                return False
+            if re.match(
+                "内|后|前|以上|以下|以内|左右|上下|起|至|到|多|半|[-~]",
+                clause[match.end() :],
+            ):
+                return False
+            days = "10" if match[1] == "十" else match[1]
+            if days != str(prices["paid_days"]):
+                return False
+            elapsed = True
+    return elapsed and any(_EXPIRED.search(c) for c in facts)
 
 
 def check_explanation(s, text, kinds):

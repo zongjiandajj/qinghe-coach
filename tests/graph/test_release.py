@@ -715,3 +715,53 @@ def test_exact_quotes_still_resolve(quote):
     assert "consultation" in market.check_explanation(
         bin_case(), quote + "，规格不同，大号未降价，不适用价保。", []
     )
+
+
+@pytest.mark.parametrize(
+    "variant,line",
+    [
+        (1, "新客券后123元，不支持退货。"),
+        (1, "新客券后123元，吊牌不符合要求。"),
+        (1, "新客券后123元，不能补差价以外的费用。"),
+        (1, "新客券后123元，不适用运费险，可以申请价保。"),
+        (1, "新客券后123元，不适用价保的说法不对。"),
+        (1, "新客券后123元，不适用价保，但本单符合价保条件。"),
+        (3, "付款10天内，超过7天，不适用价保。"),
+        (3, "付款10天左右，超过7天，不适用价保。"),
+        (3, "已付款10天以上，超过7天，不适用价保。"),
+        (3, "还没付款10天，超过7天，不适用价保。"),
+        (3, "预计付款10天，超过7天，不适用价保。"),
+        (3, "已付款10天，配送已经超过7天，不适用价保。"),
+        (3, "已付款10天，退款已超过7天，不适用价保。"),
+        (3, "已付款10天，配送超过7天，不适用价保。"),
+        (3, "已付款10天，超过7天的退货期，不适用价保。"),
+        (3, "已付款10天，超过7天后才能申请，不适用价保。"),
+        (3, "已付款10天，超过7天，不能使用优惠券。"),
+        (3, "已付款10天，超过7天，售后不适用。"),
+        (3, "已付款10天，超过7天，我不是说不能补差。"),
+        (3, "付款10天，超过7天，价保不适用，我又核对了可以补差。"),
+        (3, "已付款10天，超过7天，不能补差，没超过7天。"),
+    ],
+)
+def test_exclusion_requires_matching_decision_and_elapsed_evidence(variant, line):
+    s = exclusion_case(variant)
+    assert "consultation" not in market.check_explanation(s, line, [])
+    assert run_turn(s, line).state.status == "active"
+
+
+@pytest.mark.parametrize(
+    "variant,line",
+    [
+        (1, "新客券后价是123元，这笔不符合价保条件。"),
+        (1, "新客券后123元，价保不适用。"),
+        (1, "新客券后123元，不支持申请价格保护。"),
+        (3, "距离付款已经十天了，超过七天的价保期，不能补差价。"),
+        (3, "本单已付款１０天，已经超过了７天的期限，不适用价保。"),
+        (3, "已付款10天超过7天，不适用价保。"),
+        (3, "付款过去10天，已超过7天，无法补差。"),
+        (3, "付款已满十天，超出七天价保期，不支持价保。"),
+    ],
+)
+def test_exclusion_accepts_equivalent_policy_phrasing(variant, line):
+    s = exclusion_case(variant)
+    assert run_turn(s, line).state.end_reason == "resolved"
