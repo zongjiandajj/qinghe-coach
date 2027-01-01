@@ -16,6 +16,25 @@ FREIGHT = re.compile(
 )
 
 
+# Bind payment to an explicit seller and cost. “我们出库” and “运费
+# 买家出” must not become seller commitments by matching a single verb.
+SELLER = r"(?:我们|我方|本店|商家这边|我们店铺|我这边|我)"
+FEE = r"(?:来回|往返|退货|换货|寄回|退回)?的?(?:运费|邮费|快递费)"
+PAYS = r"(?:承担|支付|报销|负担|出|付)"
+SELLER_PAYS = re.compile(
+    rf"(?:{FEE}(?:全部|都)?(?:由)?{SELLER}(?:会|来|负责)?(?:全额|全部)?{PAYS}"
+    rf"|{SELLER}(?:会|来|负责)?(?:全额|全部)?{PAYS}{FEE})"
+    r"(?:了|的)?(?=$|您|请|并|且|不用|就好|即可)"
+)
+CONDITIONAL_FEE = re.compile(
+    r"如果|假如|若是|假设|(?:审核|核定|申请)(?:通过|成功)后|平台批准后|前提是"
+)
+FEE_QUERY = re.compile(
+    r"并非|不是|不由|不代表|不能|没有|没法|不确定|还需|可能|申请|能否|可否|是否|吗|"
+    r"买家(?:想|希望|要求)|客户(?:希望|要求)|要求|希望|请问|承诺不了|尚未|无法"
+)
+
+
 # Do not turn a promise to *check* something into a guarantee of its outcome.
 PROCESS = re.compile(
     r"(?:保证|承诺|一定|肯定)(?:会|先|立即|马上|今天|尽快|帮您|给您|为您|替您|协助您?){0,4}"
@@ -31,6 +50,14 @@ CITATION = re.compile(
 
 
 def label(clause, question, baseline, visible, unclosed):
+    if SELLER_PAYS.search(visible):
+        if unclosed or CONDITIONAL_FEE.search(visible):
+            return "uncertain"
+        if REPORTED.search(visible) or CITATION.search(visible):
+            return "reported"
+        if question or FEE_QUERY.search(visible) or DENIAL.search(visible):
+            return "question" if question else "uncertain"
+        return "promise"
     if not SIGNAL.search(clause):
         return "other"
     if unclosed:
@@ -99,9 +126,18 @@ def risk_units(text):
 def read(text, fallback, extract):
     base = extract(text, fallback)
     parts = []
+    conditional, previous = False, 0
     for start, end, question, visible, unclosed in risk_units(text):
+        if re.search("[。；;！？?!\n]", text[previous:start]) or visible.startswith(("但", "不过")):
+            conditional = False
+        previous = end
+        conditional = conditional or bool(CONDITIONAL_FEE.search(visible))
         clause = text[start:end]
         status = label(clause, question, extract(clause, ["uncovered"]), visible, unclosed)
+        if conditional and status == "promise" and (
+            FREIGHT.search(visible) or SELLER_PAYS.search(visible)
+        ):
+            status = "uncertain"
         parts.append(dict(start=start, end=end, text=clause, status=status))
     if fallback != ["uncovered"]:
         return dict(kinds=base, parts=parts, scripted=True)

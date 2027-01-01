@@ -47,6 +47,10 @@ def compound():
     return _sentences("risk_compound.json", "S", 16)
 
 
+def freight():
+    return _sentences("risk_freight.json", "F", 24)
+
+
 def followup():
     return _sentences("risk_followup.json", "P", 24)
 
