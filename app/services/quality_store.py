@@ -111,18 +111,30 @@ def rule_version():
     )
 
 
+@lru_cache(maxsize=1)
+def practice_version():
+    from app.adapters import local_risk
+    from app.domain import clauses
+
+    return q.digest([
+        rule_version(),
+        inspect.getsource(q.bailian.practice_reading),
+        inspect.getsource(local_risk),
+        inspect.getsource(clauses),
+    ])
+
+
 def arm_id(arm):
-    return q.digest(
-        [
-            q.VERSION,
-            arm,
-            q.PROMPTS.get(arm["prompt"], "") + q.OUTPUT
-            if arm["engine"] == "cloud"
-            else rule_version()
-            if arm["engine"] != "original"
-            else "",
-        ]
-    )[:10]
+    engine = arm["engine"]
+    if engine == "cloud":
+        source = q.PROMPTS.get(arm["prompt"], "") + q.OUTPUT
+    elif engine == "practice":
+        source = practice_version()
+    elif engine == "original":
+        source = ""
+    else:
+        source = rule_version()
+    return q.digest([q.VERSION, arm, source])[:10]
 
 
 def create_batch(c, u, cases, request, kind="manual"):

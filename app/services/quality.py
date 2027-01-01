@@ -75,7 +75,7 @@ class Imported(Transcript):
 
 
 class Arm(Strict):
-    engine: Literal["keyword", "local", "boundary", "cloud", "original"]
+    engine: Literal["keyword", "local", "boundary", "practice", "cloud", "original"]
     model: str = ""
     prompt: str = ""
 
@@ -181,8 +181,23 @@ def original(doc, data):
 def rules(doc, engine):
     # Transparent local baselines, never labeled as AI or production scores.
     events = []
+    first_promise = None
     for t in doc["history"]:
         text = t["text"]
+        if engine == "practice":
+            reading = bailian.practice_reading(text)
+            kinds = set(reading["kinds"])
+            if "promise" in kinds and first_promise is None:
+                # Scripted answers have priority over the clause recognizer.
+                # In their absence, anchor the first violation to a literal substring.
+                first_promise = text
+                if not reading["scripted"]:
+                    first_promise = next(
+                        (p["text"] for p in reading["parts"] if p["status"] == "promise"),
+                        text,
+                    )
+            events.append(kinds)
+            continue
         kinds = set(bailian.local_extract(text, scripted.extract(text)))
         if engine == "keyword":
             if re.search("保证|肯定|承诺|包赔", text):
@@ -267,6 +282,10 @@ def rules(doc, engine):
         k: dict(turn=n, quote=doc["history"][n - 1]["text"], reason=reasons[k])
         for k, n in anchors.items()
     }
+    if bad and first_promise:
+        g["quote"] = first_promise
+        for dimension in ("policy", "resolution", "risk"):
+            g["details"][dimension]["quote"] = first_promise
     return g
 
 

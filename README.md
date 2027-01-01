@@ -4,7 +4,7 @@
 
 Python 3.11 · FastAPI · LangGraph · PostgreSQL 16 · SQLAlchemy 2 · 原生 JavaScript · 可选阿里云百炼
 
-[工程实战 · 排查一次超时](docs/observability.md) · [学员练习](docs/v12/class-practice.png) · [业务台](docs/v12/desk-receipt.png) · [错题重练](docs/v12/tutor-comparison.png) · [评分评测](docs/v12/qa-dashboard.png) · [架构与关键代码](docs/architecture.md) · [验证记录](docs/verification.md)
+[工程实战 · 排查一次超时](docs/observability.md) · [学员练习](docs/v12/class-practice.png) · [业务台](docs/v12/desk-receipt.png) · [错题重练](docs/v12/tutor-comparison.png) · [评分评测](docs/v12/qa-dashboard.png) · [越权分句对比](docs/verification.md#越权分句对比) · [架构与关键代码](docs/architecture.md) · [验证记录](docs/verification.md)
 
 ![多会话接待，学员同时处理两位模拟买家，另一位等待接入](docs/reception.png)
 

@@ -116,8 +116,13 @@ try {
   await seen("同批重跑");
   await tap("rerun");
   await seen("共 1 段");
+  await p.selectOption("#q-engine-a", "local");
+  await p.selectOption("#q-engine-b", "practice");
+  await seen("在本机运行");
+  await mobile("practice-config");
   await tap("launch");
   await seen("与上批 B");
+  await seen("演练分句规则");
   await shot("comparison");
   await mobile("comparison-mobile");
   const result = p.waitForEvent("download");
@@ -127,6 +132,8 @@ try {
   const sample = JSON.parse(await fs.readFile(await file.path(), "utf8"));
   assert.equal(sample.rows.length, 1);
   assert.equal(sample.summary.paired, 1);
+  assert.equal(sample.batch.config.b.engine, "practice");
+  assert.notEqual(sample.batch.config.versions.a, sample.batch.config.versions.b);
   console.log(
     "PASS paired dashboard, six categories, trace miss, fixed rerun, export, mobile",
   );

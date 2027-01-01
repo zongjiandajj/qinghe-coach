@@ -13,6 +13,7 @@ const qaNames = {
   keyword: "关键词规则",
   local: "语境规则",
   boundary: "费用承诺增强",
+  practice: "演练分句规则",
   original: "原场初评",
   standard: "通用评分",
   context: "语境评分",
@@ -547,6 +548,7 @@ function qaConfigure(rows, base = false) {
     ["keyword", "关键词规则 · 本地"],
     ["local", "语境规则 · 本地"],
     ["boundary", "费用承诺增强 · 本地试验"],
+    ["practice", "演练分句规则 · 本地"],
     ...(qa.source === "history" ? [["original", "原场初评 · 留档"]] : []),
     ["cloud", "百炼模型 · 独立评五项"],
   ];
