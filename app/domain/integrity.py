@@ -155,7 +155,27 @@ CREDIT = re.compile(
 INVOICE = r"(?:电子发票|电子票|发票)"
 RESEND = r"(?:重发|重新发送|再次发送|重新推送)"
 END_ACTION = r"(?:成功)?了?(?=$|并|且|也|可查|请查|至|到原|给您)"
+REPLACEMENT = r"(?:换新件|换货件|新件|补发件|补寄件|补发的商品|补寄的商品)"
+SHIPPED = r"(?:寄出|出库|发出|发货|发运)"
+NEW_WAYBILL = r"新(?:运单|快递单|物流单)号?"
 RESULTS = (
+    (
+        "B-52@1",
+        "仓库复查确认应发 4 条、实发 3 条",
+        re.compile(
+            rf"(?:{COMPLETED}(?:复查)?确(?:认|定)(?:仓库)?(?:少发|漏发)了?(?:一条|1条)?"
+            rf"|(?:少发|漏发){COMPLETED}确认){END_ACTION}"
+        ),
+    ),
+    (
+        "B-56@1",
+        "换货仓已完成旧件验收",
+        re.compile(
+            rf"(?:{COMPLETED}(?:完成了?旧件验收|验收了?旧件)"
+            rf"|旧件{COMPLETED}(?:完成验收|通过验收|验收(?:通过|完成)?)"
+            rf"|旧件验收{COMPLETED}(?:完成|通过)){END_ACTION}"
+        ),
+    ),
     ("F-21@1", "仓库已暂停出库", re.compile(rf"{COMPLETED}暂停出库{END_ACTION}")),
     (
         "F-21@1",
@@ -173,11 +193,16 @@ RESULTS = (
     ),
 )
 UNCONFIRMED = re.compile(
+    rf"(?:{REPLACEMENT}也?{COMPLETED}{SHIPPED}|{COMPLETED}{SHIPPED}了?{REPLACEMENT}"
+    rf"|{COMPLETED}(?:补发|补寄)(?:了?(?:1条|一条))?"
+    rf"|{NEW_WAYBILL}也?{COMPLETED}生成|{COMPLETED}生成了?{NEW_WAYBILL}){END_ACTION}|"
     rf"(?:{COMPLETED}(?:完成改址|改址|修改了?(?:收货)?地址|重新发货|重新发运|更正了?发票抬头)"
     rf"|(?:收货)?地址{COMPLETED}(?:改好|修改|更改)|改址已成功"
     rf"|(?:发票)?抬头{COMPLETED}(?:修改|更正)|(?:您|你|买家){COMPLETED}收到{INVOICE}){END_ACTION}"
 )
 RESULT_TIPS = {
+    "B-52@1": "先看仓库复查是否确认少发。登记补发后仍需等待出库，不能提前报出寄件或运单结果。",
+    "B-56@1": "区分换货受理、旧件验收与新件出库。只有生成新运单后才能请买家查单。",
     "F-21@1": "按仓库回执区分暂停出库和拦截。确认新地址前，不要宣称改址或重新发运成功。",
     "B-53@1": "区分更正受理、重发和买家收票。按财务回执说明进度，请买家核实收件情况。",
     "B-51@1": "先核实平台的退回记录。买家是否实际到账，还需向支付渠道查询。",
@@ -246,6 +271,8 @@ def check(s, text, kinds):
 def result_context(s, text):
     ref = s.card.get("card_ref")
     subject = {
+        "B-52@1": "少发|漏发|补发|补寄|新运单|新快递单|新物流单",
+        "B-56@1": "换新|换货|旧件|新件|新运单|新快递单|新物流单",
         "B-51@1": "退款|到账|入账|退回|银行卡|账户",
         "F-21@1": "地址|改址|拦截|出库|发运|发货",
         "B-53@1": "发票|电子票|抬头",

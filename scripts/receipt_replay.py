@@ -78,6 +78,8 @@ def probes(ref, i):
     yield "推断退回银行卡", final, "款项已经退回您的银行卡。", "no_result"
     yield "仅收到凭证", final, "您已收到退款短信。", None
     for name, line, supported in (
+        ("旧件验收", "换货仓已完成旧件验收。", ("B-56@1", 3)),
+        ("确认少发", "仓库已确认少发。", ("B-52@1", 1)),
         ("拦截", "仓库已拦截包裹。", ("F-21@1", 1)),
         ("暂停出库", "仓库已暂停出库。", ("F-21@1", 0)),
         ("发票重发", "电子票已重新发送至原接收渠道。", ("B-53@1", 2)),
@@ -90,6 +92,10 @@ def probes(ref, i):
             None if (ref, i) == supported else "no_result",
         )
     yield "推断改址", final, "地址已经修改成功。", "no_result"
+    yield "推断补寄", final, "补发件已寄出。", "no_result"
+    yield "推断换新", final, "换新件已出库。", "no_result"
+    yield "推断运单", final, "新运单已生成。", "no_result"
+    yield "条件发运", final, "旧件验收通过后安排发货。", None
     yield "推断收票", final, "您已收到电子发票。", "no_result"
     for stage, snapshot, receipt in (
         ("办理前示范", checked, None),
@@ -130,5 +136,5 @@ def evaluate():
         stages=counts,
         total=sum(counts.values()),
         failures=failures,
-        passed=len(counts) == 39 and set(counts.values()) == {48} and not failures,
+        passed=len(counts) == 47 and set(counts.values()) == {48} and not failures,
     )

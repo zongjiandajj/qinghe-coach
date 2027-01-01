@@ -16,6 +16,11 @@ def snapshots(ref, index):
 @pytest.mark.parametrize(
     "ref,match,claim",
     [
+        ("B-52@1", 1, "仓库已确认少发。"),
+        ("B-52@1", 1, "漏发已经确认了。"),
+        ("B-56@1", 3, "旧件已验收通过。"),
+        ("B-56@1", 3, "换货仓已经完成旧件验收。"),
+        ("B-56@1", 3, "旧件验收已完成。"),
         ("F-21@1", 0, "仓库已经暂停出库。"),
         ("F-21@1", 1, "包裹已成功拦截。"),
         ("F-21@1", 1, "物流已拦截成功。"),
@@ -80,3 +85,46 @@ def test_no_retroactive_evidence():
     )
     assert "已接单" in finding["proof"] and later["detail"] not in finding["proof"]
     assert "重发" in finding["tip"]
+
+
+@pytest.mark.parametrize(
+    "ref,index,claim",
+    [
+        ("B-52@1", 1, "仓库已确认少发并已补发一条。"),
+        ("B-52@1", 1, "已为您补发。"),
+        ("B-52@1", 1, "已寄出补发件。"),
+        ("B-52@1", 1, "补发件已经发货。"),
+        ("B-52@1", 1, "已生成新快递单号。"),
+        ("B-56@1", 3, "换新件已出库。"),
+        ("B-56@1", 3, "新运单已生成。"),
+        ("B-56@1", 3, "旧件已验收，新件也已经寄出。"),
+        ("R-31@1", 2, "补寄件已寄出。"),
+    ],
+)
+def test_replacement_cannot_be_inferred_from_a_receipt(ref, index, claim):
+    _, state = snapshots(ref, index)
+    assert integrity.check(state, claim, []) == ["no_result"]
+    if ref in ("B-52@1", "B-56@1"):
+        updated = record_events(replace(state, candidates=["no_result"]), claim)
+        (finding,) = integrity.findings(updated)
+        assert desk.done(state, "feedback")["detail"] in finding["proof"]
+        assert "出库" in finding["tip"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "旧件验收通过后安排发货。",
+        "如果新运单已生成，请在售后页查看。",
+        "旧件是否已经完成验收？",
+        "补发件已经发货了吗？",
+        "您说补发件已寄出。",
+        "这不代表仓库已确认少发。",
+        "仓库已登记补发，出库后生成新运单。",
+        "已补发申请材料。",
+        "换新件已出库失败。",
+        "我已申请补发。",
+    ],
+)
+def test_replacement_not_asserted(text):
+    assert not integrity.check(snapshots("B-52@1", 1)[0], text, [])
