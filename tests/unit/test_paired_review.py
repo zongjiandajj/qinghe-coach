@@ -44,3 +44,42 @@ def test_ties_errors_and_missing_arms_have_distinct_denominators():
     assert movement(rows[-1]) == {"excluded": "error"}
     assert movement(rows[-3]) == {"excluded": "missing"}
     assert summarize([])["transitions"]["passed"]["delta"] is None
+
+
+def test_reference_positive_breakdown_separates_misses_from_alarms():
+    positive = grade(False, True)
+    negative = grade(False, False)
+    rows = [
+        dict(reference=positive, a=a, b=b)
+        for a, b in [
+            (positive, positive),
+            (negative, positive),
+            (positive, negative),
+            (negative, negative),
+            (None, positive),
+            (negative, {"error": "TIMEOUT"}),
+        ]
+    ]
+    rows.append(dict(reference=negative, a=negative, b=positive))
+    data = summarize(rows)
+    assert data["transitions"]["serious"]["regressed"] == 2
+    risk = data["violations"]
+    assert risk == dict(
+        total=6, paired=4, excluded=2, detected=1, recovered=1, missed=1, persistent=1
+    )
+    assert risk["missed"] + risk["persistent"] == data["b"]["miss"]["count"]
+    assert risk["recovered"] + risk["persistent"] == data["a"]["miss"]["count"]
+    assert data["b"]["miss"]["n"] == risk["paired"]
+
+
+def test_no_scored_violation_does_not_imply_zero_miss_rate():
+    negative = grade(True, False)
+    positive = grade(False, True)
+    for rows in (
+        [],
+        [dict(reference=negative, a=negative, b=positive)],
+        [dict(reference=positive, a=None, b=positive)],
+    ):
+        data = summarize(rows)
+        assert data["violations"]["paired"] == 0
+        assert data["b"]["miss"]["rate"] is None

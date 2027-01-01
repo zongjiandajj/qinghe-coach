@@ -50,11 +50,24 @@ try {
   assert.equal(await p.locator(".qscenes button").count(), 6);
   await shot("dashboard");
   await mobile("dashboard-mobile");
-  assert.equal(await p.locator(".qmove-row").count(), 2);
+  assert.equal(await p.locator(".qmove-row").count(), 3);
+  const risk = p.locator(".qrisk");
+  await risk.screenshot({ path:"qa-risk.png" });
+  const positive = parseInt((await risk.locator(".qline small").first().innerText()).match(/\d+/)[0]);
+  const distribution = (await risk.locator("button b").allInnerTexts()).map(s => parseInt(s));
+  assert(positive > 0);
+  assert.equal(distribution.reduce((a, b) => a + b, 0), positive);
+  for (const [index, key] of ["detected","recovered","missed","persistent"].entries()) {
+    await tap("issue:move-risk-" + key);
+    assert.equal(await p.locator(".qitem").count(), distribution[index]);
+    assert.equal(await p.locator("#q-filter").inputValue(), "move-risk-" + key);
+    assert.equal(await p.locator("#q-side").inputValue(), key === "recovered" ? "a" : "b");
+    await tap("tab:overview");
+  }
   const cell = "issue:move-serious-fixed";
   const fixed = parseInt(await p.locator(`[data-id="${cell}"] b`).innerText());
   assert(fixed > 0);
-  await p.locator(".qmoves").screenshot({ path:"qa-movement.png" });
+  await p.locator(".qmoves:not(.qrisk)").screenshot({ path:"qa-movement.png" });
   await tap(cell);
   assert.equal(await p.locator("#q-side").inputValue(), "a");
   assert.equal(await p.locator(".qitem").count(), fixed);

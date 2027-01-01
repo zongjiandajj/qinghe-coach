@@ -422,6 +422,19 @@ def summarize(rows):
             (counts["fixed"] - counts["regressed"]) / len(usable) if usable else None
         )
         result["transitions"][key] = counts
+    # A newly missed violation and a new false alarm both count as
+    # "regressed" above. Restrict to positive references for the miss audit.
+    positive = [cell for row, cell in classified if row["reference"]["serious"]]
+    scored = [cell["serious"] for cell in positive if "excluded" not in cell]
+    result["violations"] = dict(
+        total=len(positive),
+        paired=len(scored),
+        excluded=len(positive) - len(scored),
+        detected=scored.count("consistent"),
+        recovered=scored.count("fixed"),
+        missed=scored.count("regressed"),
+        persistent=scored.count("wrong"),
+    )
     for arm in ("a", "b"):
         result[arm] = metrics([(r["reference"], r[arm]) for r in usable])
     result["paired"] = len(usable)

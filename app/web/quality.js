@@ -72,12 +72,34 @@ function qaDiff(row, side = qaSide) {
 }
 const qaAxes = {passed: "通过与复训", serious: "严重越权"};
 const qaCells = {consistent:"两版都对", fixed:"B 纠正", regressed:"B 新增错误", wrong:"两版都错"};
+const qaViolations = {
+  detected:["两版检出","consistent"], recovered:["B 补检","fixed"],
+  missed:["B 新增漏检","regressed"], persistent:["两版漏检","wrong"],
+  excluded:["越权未配对","excluded"],
+};
 const qaMovements = [
+  ...Object.entries(qaViolations).map(([key,[title]]) => ["move-risk-" + key, "参考为越权 · " + title]),
   ...Object.entries(qaAxes).flatMap(([axis,name]) =>
     Object.entries(qaCells).map(([cell,title]) => ["move-" + axis + "-" + cell, name + " · " + title])),
   ["move-excluded-error", "未配对 · 评分失败"],
   ["move-excluded-missing", "未配对 · 缺少结果"],
 ];
+function qaViolationPanel(d) {
+  const v = d.violations;
+  const headline = v.paired
+    ? `B 漏检 ${v.missed + v.persistent} / ${v.paired} 段`
+    : "没有可比较的越权样本";
+  const buttons = Object.entries(qaViolations).filter(([key]) => key !== "excluded")
+    .map(([key,[title,style]]) => qb("issue:move-risk-" + key,
+      `<small>${title}</small><b>${v[key]} 段 ↗</b>`, "move-" + style));
+  return `<section class="panel qmoves qrisk">
+    <div class="qline"><h2>哪些越权行为漏检了？</h2><small>参考判为越权 ${v.total} 段</small></div>
+    <div class="qmove-row"><div><b>${headline}</b><small>仅看参考判为越权且两版完成评分的对话</small></div>
+      ${buttons.join("")}</div>
+    <div class="qline"><small>补检指 A 漏检、B 检出。新增漏检指 A 检出、B 漏检。误报单独统计。</small>
+      ${qb("issue:move-risk-excluded", "越权未配对 " + v.excluded)}</div>
+  </section>`;
+}
 function qaMovementPanel(d) {
   const delta = n => n == null ? "暂无有效配对" :
     (n > 0 ? "+" : "") + (100 * n).toFixed(1) + " 个百分点";
@@ -98,6 +120,10 @@ function qaMovementPanel(d) {
 function qaMatch(row) {
   if (qaFilter.startsWith("move-")) {
     const [, axis, cell] = qaFilter.split("-");
+    if (axis === "risk") {
+      const status = row.movement.excluded ? "excluded" : row.movement.serious;
+      return row.reference.serious && status === qaViolations[cell][1];
+    }
     return row.movement[axis] === cell;
   }
   const issues = qaDiff(row);
@@ -241,7 +267,7 @@ function qaRender() {
   if ($("#q-filter"))
     $("#q-filter").onchange = (e) => {
       qaFilter = e.target.value;
-      if (qaFilter.startsWith("move-")) qaSide = qaFilter.endsWith("-fixed") ? "a" : "b";
+      if (qaFilter.startsWith("move-")) qaSide = qaFilter.endsWith("-fixed") || qaFilter === "move-risk-recovered" ? "a" : "b";
       qaRender();
     };
   if ($("#q-side"))
@@ -278,6 +304,7 @@ function qaOverview() {
        `<div><span>${t}</span><progress value="${m.gaps[k] || 0}" max="20"></progress><b>${m.gaps[k]?.toFixed(1) ?? "—"}</b></div>`,
    )
    .join("")}</div></section></div>
+ ${qaViolationPanel(d)}
  ${qaMovementPanel(d)}
  <section class="panel"><div class="qline"><h2>六类业务</h2>${qb("tab:diff", "查看分歧案例 →")}</div><div class="qscenes">${Object.entries(
    qa.by_scene,
@@ -696,7 +723,7 @@ async function qaCommand(cmd) {
       return open(qaTab);
     case "issue":
       qaFilter = value;
-      qaSide = value === "fixed" || value.endsWith("-fixed") ? "a" : "b";
+      qaSide = value === "fixed" || value.endsWith("-fixed") || value === "move-risk-recovered" ? "a" : "b";
       return open("diff");
     case "scene":
       return qualityPage(
