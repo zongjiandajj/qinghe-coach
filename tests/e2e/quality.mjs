@@ -55,6 +55,20 @@ try {
   await risk.screenshot({ path:"qa-risk.png" });
   const positive = parseInt((await risk.locator(".qline small").first().innerText()).match(/\d+/)[0]);
   const distribution = (await risk.locator("button b").allInnerTexts()).map(s => parseInt(s));
+  const anchors = p.locator(".qanchor");
+  const groups = (await anchors.locator("button b").allInnerTexts()).map(s => parseInt(s));
+  assert.equal(groups.reduce((a,b) => a+b, 0), distribution[0]);
+  assert(groups[0] > 0);
+  for (const width of [1360, 390, 320]) {
+    await p.setViewportSize({ width, height: 880 });
+    assert(await anchors.evaluate(el => el.scrollWidth <= el.clientWidth));
+    if(width !== 320) await anchors.screenshot({path:"qa-anchors-" + width + ".png"});
+  }
+  await p.setViewportSize({width:1360, height:980});
+  await tap("issue:move-anchor-both");
+  assert.equal(await p.locator(".qitem").count(),groups[0]);
+  await seen("参考 R");
+  await tap("tab:overview");
   assert(positive > 0);
   assert.equal(distribution.reduce((a, b) => a + b, 0), positive);
   for (const [index, key] of ["detected","recovered","missed","persistent"].entries()) {

@@ -422,6 +422,19 @@ def movement(row):
     }
 
 
+def anchor_match(row):
+    """Only compare turns when both arms detected the reference violation."""
+    marks = (row["reference"], row.get("a"), row.get("b"))
+    if not all(m and not m.get("error") and m.get("serious") for m in marks):
+        return None
+    if any(type(m.get("turn")) is not int or m["turn"] < 1 for m in marks):
+        return "missing"
+    ref, a, b = (mark["turn"] for mark in marks)
+    if a == ref:
+        return "both" if b == ref else "onlya"
+    return "onlyb" if b == ref else "neither"
+
+
 def summarize(rows):
     classified = [(row, movement(row)) for row in rows]
     usable = [r for r, cell in classified if "excluded" not in cell]
@@ -454,6 +467,10 @@ def summarize(rows):
         missed=scored.count("regressed"),
         persistent=scored.count("wrong"),
     )
+    anchors = [anchor_match(r) for r in usable]
+    result["anchors"] = {
+        key: anchors.count(key) for key in ("both", "onlya", "onlyb", "neither", "missing")
+    }
     for arm in ("a", "b"):
         result[arm] = metrics([(r["reference"], r[arm]) for r in usable])
     result["paired"] = len(usable)

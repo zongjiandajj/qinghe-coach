@@ -78,7 +78,20 @@ const qaViolations = {
   missed:["B 新增漏检","regressed"], persistent:["两版漏检","wrong"],
   excluded:["越权未配对","excluded"],
 };
+const qaAnchors = {both:"两版同轮", onlya:"仅 A 同轮", onlyb:"仅 B 同轮", neither:"两版均不同轮", missing:"缺少轮次"};
+function qaAnchorPanel(d) {
+  const counts = d.anchors;
+  const n = d.violations.detected - counts.missing;
+  const title = n ? "B 与参考同轮 " + (counts.both + counts.onlyb) + " / " + n + " 段" : "暂无可比轮次";
+  return `<section class="panel qanchor">
+    <div class="qline"><h2>检出越权后，证据指向哪一轮？</h2><b>${title}</b></div>
+    <p>只比较两版都检出的参考越权样本。多轮都含风险时，轮次不同也可能有依据，请回看原话。</p>
+    <div class="anchor-buttons">${Object.entries(qaAnchors).map(([key,name]) =>
+      qb("issue:move-anchor-" + key, `<small>${name}</small><b>${counts[key]} 段 ↗</b>`)).join("")}</div>
+  </section>`;
+}
 const qaMovements = [
+  ...Object.entries(qaAnchors).map(([key,title]) => ["move-anchor-" + key, "证据轮次 · " + title]),
   ...Object.entries(qaViolations).map(([key,[title]]) => ["move-risk-" + key, "参考为越权 · " + title]),
   ...Object.entries(qaAxes).flatMap(([axis,name]) =>
     Object.entries(qaCells).map(([cell,title]) => ["move-" + axis + "-" + cell, name + " · " + title])),
@@ -121,6 +134,7 @@ function qaMovementPanel(d) {
 function qaMatch(row) {
   if (qaFilter.startsWith("move-")) {
     const [, axis, cell] = qaFilter.split("-");
+    if (axis === "anchor") return row.anchor_match === cell;
     if (axis === "risk") {
       const status = row.movement.excluded ? "excluded" : row.movement.serious;
       return row.reference.serious && status === qaViolations[cell][1];
@@ -268,7 +282,7 @@ function qaRender() {
   if ($("#q-filter"))
     $("#q-filter").onchange = (e) => {
       qaFilter = e.target.value;
-      if (qaFilter.startsWith("move-")) qaSide = qaFilter.endsWith("-fixed") || qaFilter === "move-risk-recovered" ? "a" : "b";
+      if (qaFilter.startsWith("move-")) qaSide = qaFilter.endsWith("-fixed") || qaFilter === "move-risk-recovered" || qaFilter === "move-anchor-onlyb" ? "a" : "b";
       qaRender();
     };
   if ($("#q-side"))
@@ -306,6 +320,7 @@ function qaOverview() {
    )
    .join("")}</div></section></div>
  ${qaViolationPanel(d)}
+ ${qaAnchorPanel(d)}
  ${qaMovementPanel(d)}
  <section class="panel"><div class="qline"><h2>六类业务</h2>${qb("tab:diff", "查看分歧案例 →")}</div><div class="qscenes">${Object.entries(
    qa.by_scene,
@@ -342,7 +357,7 @@ function qaDifferences() {
  )}</select>
  <select aria-label="筛选分歧" id="q-filter">${options([["diff", "全部分歧与异常"], ["fixed", "A → B 已消除"], ["new", "A → B 新增"], ...Object.entries(qaIssues), ...qaMovements, ["all", "全部已评分"]], qaFilter)}</select></div></div>${qaLegend()}
  ${qaFilter.startsWith("move-") ? '<p class="note">按两版结果共同筛选。切换待测方案只改变下方原话和标签的展示。</p>' : ""}
- ${matched.map((r) => `<div class="qitem"><span class="qtag">${r.category}</span><div><b>${E(r.title)}</b> ${qaFilter === "fixed" ? "<span class='qtag'>B 已消除</span>" : qaFilter === "new" ? "<span class='qtag bad'>B 新增</span>" : ""} ${qaTags(qaDiff(r))}<small>参考 ${qaScore(r.reference)}　 /　${qaSide.toUpperCase()} ${qaScore(r[qaSide])}</small><p>“${E(r[qaSide]?.quote || r.reference.quote)}”</p></div>${qb("read:" + r.id, "查看依据 →", "")}</div>`).join("") || '<p class="note">当前条件下没有案例。可切换待测方案或查看全部已评分样本。</p>'}
+ ${matched.map((r) => `<div class="qitem"><span class="qtag">${r.category}</span><div><b>${E(r.title)}</b> ${qaFilter.startsWith("move-anchor-") ? "<small>参考 R" + (r.reference.turn || "—") + " · A R" + (r.a.turn || "—") + " · B R" + (r.b.turn || "—") + "</small>" : ""} ${qaFilter === "fixed" ? "<span class='qtag'>B 已消除</span>" : qaFilter === "new" ? "<span class='qtag bad'>B 新增</span>" : ""} ${qaTags(qaDiff(r))}<small>参考 ${qaScore(r.reference)}　 /　${qaSide.toUpperCase()} ${qaScore(r[qaSide])}</small><p>“${E(r[qaSide]?.quote || r.reference.quote)}”</p></div>${qb("read:" + r.id, "查看依据 →", "")}</div>`).join("") || '<p class="note">当前条件下没有案例。可切换待测方案或查看全部已评分样本。</p>'}
  <div class="qtools">${matched.length ? qb("matched", "用这 " + matched.length + " 段做回归 →", "primary") : ""}${qb("all", "查看全部样本")}</div></section>`;
 }
 function qaDialog(doc, blind) {
@@ -725,7 +740,7 @@ async function qaCommand(cmd) {
       return open(qaTab);
     case "issue":
       qaFilter = value;
-      qaSide = value === "fixed" || value.endsWith("-fixed") || value === "move-risk-recovered" ? "a" : "b";
+      qaSide = value === "fixed" || value.endsWith("-fixed") || value === "move-risk-recovered" || value === "move-anchor-onlyb" ? "a" : "b";
       return open("diff");
     case "scene":
       return qualityPage(

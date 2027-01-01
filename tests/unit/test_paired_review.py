@@ -83,3 +83,26 @@ def test_no_scored_violation_does_not_imply_zero_miss_rate():
         data = summarize(rows)
         assert data["violations"]["paired"] == 0
         assert data["b"]["miss"]["rate"] is None
+
+
+def test_evidence_turn_denominator_separates_misses_and_absent_turns():
+    from app.services.quality import anchor_match
+
+    def mark(turn):
+        return dict(grade(False, True), turn=turn)
+
+    rows = [dict(reference=mark(2), a=mark(a), b=mark(b))
+            for a, b in ((2, 2), (2, 1), (1, 2), (3, 3), (1, 3), (None, 2))]
+    rows.extend([
+        dict(reference=mark(2), a=grade(False, False), b=mark(2)),
+        dict(reference=grade(False, False), a=mark(2), b=mark(2)),
+        dict(reference=mark(2), a=mark(2), b={"error": "TIMEOUT"}),
+        dict(reference=mark(2), a=None, b=mark(2)),
+    ])
+    assert list(map(anchor_match, rows)) == [
+        "both", "onlya", "onlyb", "neither", "neither", "missing", None, None, None, None
+    ]
+    summary = summarize(rows)
+    assert summary["anchors"] == dict(both=1,onlya=1,onlyb=1,neither=2,missing=1)
+    assert sum(summary["anchors"].values()) == summary["violations"]["detected"] == 6
+    assert not any(summarize([])["anchors"].values())
