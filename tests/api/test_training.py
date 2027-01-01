@@ -1581,6 +1581,18 @@ def test_v10_business_desk_snapshot(monkeypatch):
     v = client("U-02").get("reviews").json()[0]["review_id"]
     pid = approve(v, False)
     data = c.get(uri).json()
+    # A receipt can have a plausible turn and still refer to the wrong channel.
+    with engine.begin() as db:
+        original = one(db, "SELECT state FROM turn_checkpoint WHERE drill=%s AND seq=2", sid).state
+        sql(
+            db,
+            "UPDATE turn_checkpoint SET state=jsonb_set(state,'{operations,2,channel}',"
+            "to_jsonb('售后记录'::text)) WHERE drill=%s AND seq=2", sid,
+        )
+    assert not c.get("reports/" + pid).json()["notes"][1]["restorable"]
+    assert post(c, "reports/" + pid + "/retry", dict(turn=2), code=409)["detail"] == "PREFIX_MISSING"
+    with engine.begin() as db:
+        sql(db, "UPDATE turn_checkpoint SET state=%s WHERE drill=%s AND seq=2", original, sid)
     for legacy in (False, True):
         if legacy:
             with engine.begin() as db:
@@ -3109,3 +3121,34 @@ def test_paused_practice_and_formal_assignment_cannot_preview():
     other = post(c, f"assignments/{assigned}/session", dict(practical=True))["session_id"]
     blocked = post(c, f"sessions/{other}/draft-check", dict(req, expected_rev=0), code=409)
     assert blocked["detail"] == "NO_EXAMPLE"
+
+
+@pytest.mark.parametrize("fault", ["receipt", "disclosure", "mode", "pause", "bonus", "empty", "malformed"])
+def test_retry_rejects_inconsistent_checkpoint_without_creating_branch(fault):
+    learner = client()
+    sid, vid = complete(learner)
+    pid = approve(vid)
+    with engine.begin() as db:
+        checkpoint = one(db, "SELECT state FROM turn_checkpoint WHERE drill=%s AND seq=1", sid).state
+        if fault == "receipt":
+            checkpoint["operations"] = [dict(turn=0, kind="submit", detail="错误回执")]
+        elif fault == "disclosure":
+            checkpoint["disclosed"] = list(checkpoint["card"]["required"])
+        elif fault == "mode":
+            checkpoint["practical"] = not checkpoint["practical"]
+        elif fault == "pause":
+            checkpoint["pauses"] = [dict(turn=0, action="resume")]
+        elif fault == "bonus":
+            checkpoint["bonus"] = 3
+        elif fault == "empty":
+            checkpoint = {}
+        else:
+            checkpoint["history"] = [None]
+        sql(db, "UPDATE turn_checkpoint SET state=%s WHERE drill=%s AND seq=1", checkpoint, sid)
+    notes = learner.get("reports/" + pid).raise_for_status().json()["notes"]
+    assert not notes[0]["restorable"]
+    assert notes[1]["restorable"]
+    url = "reports/" + pid + "/retry"
+    assert post(learner, url, dict(turn=1), code=409)["detail"] == "PREFIX_MISSING"
+    assert all(x["mode"] != "retry" for x in learner.get("assignments").json())
+    assert post(learner, url, dict(turn=2))["session_id"] != sid

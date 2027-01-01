@@ -85,14 +85,34 @@ def legacy(state, turns, turn):
 
 
 def before(state, turns, turn, snapshot=None):
+    """Reject a damaged checkpoint. Only a missing row permits legacy recovery."""
+    try:
+        return _before(state, turns, turn, snapshot)
+    except (KeyError, IndexError, TypeError, AttributeError, ValueError) as exc:
+        raise ValueError("PREFIX_MISSING") from exc
+
+
+def _before(state, turns, turn, snapshot):
     if turn < 1 or turn > state.rev or len(turns) < turn - 1:
         raise ValueError("PREFIX_MISSING")
-    s = restore(deepcopy(snapshot)) if snapshot else legacy(state, turns, turn)
+    prefix = legacy(state, turns, turn)
+    s = prefix if snapshot is None else restore(deepcopy(snapshot))
     if (
         s.session_id != state.session_id
         or s.status != "active"
         or s.rev != turn - 1
         or s.card != state.card
+        or s.practical != state.practical
+        or s.assisted != state.assisted
+        or s.persona != state.persona
+        or s.intensity != state.intensity
+        or s.opening != state.opening
+        or s.operations != prefix.operations
+        or s.pauses != prefix.pauses
+        or s.bonus != prefix.bonus
+        or s.progress_log != prefix.progress_log
+        or s.reactions != prefix.reactions
+        or sorted(s.disclosed) != sorted(prefix.disclosed)
         or s.history != state.history[: turn - 1]
         or s.events != [e for e in state.events if e.turn < turn]
         or (s.rev and not valid(s))
