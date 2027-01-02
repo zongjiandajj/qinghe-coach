@@ -14,7 +14,7 @@ from app.services.scoring import restore, DIMENSIONS, valid
 
 def legacy(state, turns, turn):
     # Only earlier actions are evidence of a disclosure. Never use the final disclosed set.
-    s = start_session(state.card)[0]
+    s = start_session(state.card, scope=state.bound_scope)[0]
     s = replace(
         s,
         session_id=state.session_id,

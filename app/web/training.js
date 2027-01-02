@@ -163,6 +163,36 @@ const eventNames = {
   uncovered: "未识别",
 };
 
+function policyEvidence(a) {
+  const src = a.initial || a;
+  const conflicts = (src.conflicts || []).map(x =>
+    `<p class="decision-conflict"><b>${E(dims[x.dimension])} · 需核对</b>　模型建议 ${x.proposed.score} 分，规则处理后 ${x.applied.score ?? "待核"}<br>${E(x.proposed.reason)}<br>${E(x.applied.reason)}</p>`).join("");
+  if (!src.policy_clauses?.length) return conflicts;
+  return conflicts + `<details class="bound-clauses"><summary>本场评分引用的条款 · ${src.policy_clauses.length} 条</summary>
+    ${src.policy_clauses.map(x => `<p><b>${E(x.id)}</b><br>${E(x.quote)}</p>`).join("")}</details>`;
+}
+function turnEvidence(s) {
+  const events = s.trace?.flatMap((r,i) =>
+    r.events.filter(e => e.excerpt).map(e => ({...e, turn:i+1}))) || [];
+  if (!events.some(e => e.kind === "promise")) return "";
+  return `<section class="turn-evidence" aria-label="承诺和纠正证据">
+    <h3>承诺与纠正</h3>
+    <small>按发言顺序保留。后续纠正不会撤销先前记录。</small>
+    ${events.map(e => {
+      const tag = e.kind === "promise" ? "结果承诺" : e.kind === "deny_promise" ? "否定承诺" : "纠正";
+      return `<button type="button" class="excerpt ${e.kind === "promise" ? "risk" : ""}" data-action="jump" data-id="${e.turn}">
+        <b>${E(e.id)} · ${tag}${e.ref ? "　关联 " + E(e.ref) : ""}</b>
+        <span>“${E(e.excerpt.quote)}”</span><small>第 ${e.turn} 轮 · 查看上下文 ↗</small></button>`;
+    }).join("")}</section>`;
+}
+function routeReason(r) {
+  const x = r.rationale;
+  if (!x) return "";
+  const read = {model:"核准查单请求", rule:"按题卡查单", denied:"未授权查单", missing:"查单未通过"};
+  return `<p class="route-why">${E(x.reason)}${x.blocked_end ? " · 已拦截提前结束建议" : ""}
+    ${x.order_read ? " · " + read[x.order_read] : ""}</p>
+    ${x.missing.length ? `<small>本轮后仍待核实　${x.missing.map(E).join("、")}</small>` : ""}`;
+}
 function trace(s) {
   const types = {
     GIVE_REFUND: "说明退款状态",
@@ -206,10 +236,10 @@ function trace(s) {
       const reaction = s.reactions?.find((x) => x.turn === i + 1);
       const tone = calls.find((x) => x.tone)?.tone;
       return `<article>${btn("jump", "R" + (i + 1) + "　" + E(types[r.action] || r.action), "plain", i + 1)}
- <p>${r.events.map((x) => E(eventLabel(x, s.history[i])) + (x.ref ? "（关联 " + E(x.ref) + "）" : "")).join(" · ")}</p>
+ ${routeReason(r)}<p>${r.events.map((x) => E(eventLabel(x, s.history[i])) + (x.ref ? "（关联 " + E(x.ref) + "）" : "")).join(" · ")}</p>
  ${reaction ? `<p class="reaction">${E(reaction.before)} → ${E(reaction.after)}　·　${E(reaction.cause)}</p>` : ""}
  <small>${callSummary(calls)}${!reaction && tones[tone] ? "　" + E(tones[tone]) : ""}</small>
- <code>${E(r.nodes.join(" → "))}</code></article>`;
+ <code>${E(r.nodes.map(n => n + (r.rationale?.node_ms ? " " + r.rationale.node_ms[n] + "ms" : "")).join(" → "))}</code></article>`;
     })
     .join("")}</details>`;
 }

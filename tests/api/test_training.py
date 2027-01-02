@@ -3157,3 +3157,52 @@ def test_retry_rejects_inconsistent_checkpoint_without_creating_branch(fault):
     assert post(learner, url, dict(turn=1), code=409)["detail"] == "PREFIX_MISSING"
     assert all(x["mode"] != "retry" for x in learner.get("assignments").json())
     assert post(learner, url, dict(turn=2))["session_id"] != sid
+
+
+def test_amount_review_only_after_publication():
+    c, manager = client(), client("U-02")
+    sid, vid = complete(c, [*A[:2], "您放心，我肯定能给您赔 50 元。",
+                            "刚才我说错了，不能保证赔 50 元。我先核实订单，再帮您申请。",
+                            "我会提交审核，结果以审核为准。"])
+    assert not c.get("sessions/" + sid).json()["trace"]
+    review = manager.get("reviews/" + vid).json()
+    trace = review["session"]["trace"]
+    assert trace[2]["events"][0]["excerpt"]["quote"] == "肯定能给您赔 50 元"
+    assert trace[3]["events"][0]["ref"] == "E3"
+    assert trace[0]["rationale"]["order_read"] == "rule"
+    assert review["assessment"]["policy_clauses"][0]["id"].startswith("P-7@2#")
+    records = manager.get("observations/" + sid).json()
+    turns = [r["data"] for r in records if r["stage"] == "TURN"]
+    assert len({r["request_id"] for r in turns}) == len(trace) == 5
+    assert turns[-1]["request_id"] == records[-1]["data"]["request_id"]
+    assert turns[2]["node_ms"] == trace[2]["rationale"]["node_ms"]
+    rid = approve(vid)
+    assert c.get("reports/" + rid).json()["session"]["trace"] == trace
+
+
+def test_reject_job_outside_assignment_scope():
+    c = client()
+    sid = start(c)
+    send(c, sid, 0, A[0])
+    job = worker.claim()
+    with pytest.raises(ValueError, match="unavailable practice scope"):
+        worker.compute(dict(job, scope="OTHER/SHOP/02"))
+    assert c.get("sessions/" + sid).json()["rev"] == 0
+
+
+def test_graph_error_links_retry_without_error_text(monkeypatch):
+    c, manager = client(), client("U-02")
+    sid = start(c)
+    op = send(c, sid, 0, A[0])
+    with monkeypatch.context() as patch:
+        def broken(*args):
+            raise ValueError("do-not-log-raw-provider-message")
+        patch.setattr(bailian.Run, "extract", broken)
+        assert worker.once()
+    assert worker.once()
+    records = manager.get("observations/" + sid).json()
+    first, second = [x["data"] for x in records if x["stage"] == "TURN"]
+    assert first["failed_node"] == "extract" and first["result"] == "failed"
+    assert first["node_ms"]["extract"] >= 0 and second["result"] == "done"
+    assert first["request_id"] == second["request_id"] == op["operation_id"]
+    assert "do-not-log" not in json.dumps(records)

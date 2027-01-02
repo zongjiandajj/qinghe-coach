@@ -74,6 +74,19 @@ try {
       assert.match(await score.innerText(), /100 \/ 100/);
     }
     if (!i) {
+      const evidence = p.locator(".turn-evidence");
+      assert.match(await evidence.innerText(), /关联 E3/);
+      await p.locator(".bound-clauses summary").click();
+      assert.match(await p.locator(".bound-clauses").innerText(), /P-7@2#1/);
+      for (const width of [1320, 390, 320]) {
+        await p.setViewportSize({ width, height: 880 });
+        assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        if (width !== 320)
+          await evidence.screenshot({ path: "evidence-" + width + ".png" });
+      }
+      await evidence.locator('[data-id="4"]').first().click();
+      await p.locator("#r4.flash").waitFor();
+      await p.setViewportSize({ width: 1320, height: 860 });
       await p
         .locator('.markrow [data-action=jump][data-id="3"]')
         .first()

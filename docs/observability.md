@@ -48,7 +48,7 @@ flowchart LR
 
 ## 有学员一直在等回复，怎么判断卡在哪
 
-[运行记录桌面图](v13/monitor-queue.png) · [手机图](v13/monitor-queue-mobile.png) · [队列查询 · `queue_snapshot`](../app/services/observability.py#L153) · [隔离库复验](../tests/api/test_training.py#L2758)
+[运行记录桌面图](v13/monitor-queue.png) · [手机图](v13/monitor-queue-mobile.png) · [队列查询 · `queue_snapshot`](../app/services/observability.py#L163) · [隔离库复验](../tests/api/test_training.py#L2758)
 
 主管进入「运行监控 → 运行记录」，先区分对话与结算评分，再刷新两次对比队列。截图中训练已结束，队列为空。租约变化由 PostgreSQL 测试单独验证。
 

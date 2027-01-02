@@ -115,16 +115,26 @@ def observe(scope, trace, stage, seq=None, attempt=1, simulated=False):
                 nodes=[n for n in record["nodes"] if n in NODES],
                 calls=calls,
             )
+            if "request_id" in record:
+                data["request_id"] = record["request_id"]
+            if "failed_node" in record:
+                data["failed_node"] = record["failed_node"]
+            if "node_ms" in record:
+                data["node_ms"] = record["node_ms"]
             source = "simulation" if simulated else "cloud" if calls else "local"
             store(scope, trace, stage, source, data)
         except Exception as e:
             print("Observation unavailable", type(e).__name__, flush=True)
 
 
-def graph_path(nodes):
+def graph_path(nodes, timings=None, failed=None):
     record = _current.get()
     if record is not None:
         record["nodes"] = nodes
+        if failed in NODES:
+            record["failed_node"] = failed
+        if timings:
+            record["node_ms"] = {k: v for k, v in timings.items() if k in NODES}
 
 
 def aggregate(rows, model=None, prices=None):

@@ -123,7 +123,7 @@ def build(u, cards, level, reason, weak, recent):
         card = casebook.instantiate(
             cards[seat.ref], seat.variant, 10000 + secrets.randbelow(90000)
         )
-        state, _, payload = start_session(card)
+        state, _, payload = start_session(card, scope=u.scope)
         s = customer.setup(
             state, seat.persona, "challenge" if level == "hard" else "standard"
         )

@@ -6,6 +6,7 @@ from app.db.core import engine, sql, one, uid
 from app.adapters.bailian import Run, config
 from app.adapters.context import active_run
 from app.graph.runner import run_turn
+from app.domain.turn_checks import Binding, policy_key
 from app.services.scoring import restore, score
 from app.services import floor, grading, tutor, observability as obs
 
@@ -23,7 +24,11 @@ def fail_job(c, job, drill):
     if job.kind == "TURN":
         if drill.status != "ACTIVE" or drill.pending != job.op:
             return
-        sql(c, "UPDATE operation SET status='held' WHERE id=%s AND status='pending'", job.op)
+        sql(
+            c,
+            "UPDATE operation SET status='held' WHERE id=%s AND status='pending'",
+            job.op,
+        )
     elif drill.status != "SCORING":
         return
     sql(
@@ -66,13 +71,39 @@ def claim():
 
 def compute(j):
     with engine.connect() as c:
-        d = one(c, "SELECT state,assignment FROM drill WHERE id=%s", j["drill"])
+        d = one(
+            c,
+            """SELECT d.state,d.assignment,a.scope,a.card_ref,o.body
+               FROM drill d JOIN assignment a ON a.id=d.assignment
+               JOIN operation o ON o.actor=a.learner AND o.resource=d.id
+               JOIN member m ON m.id=a.learner AND m.scope=a.scope AND m.active
+               JOIN card b ON b.ref=a.card_ref AND b.scope=a.scope
+               WHERE d.id=%s AND a.scope=%s AND o.id=%s""",
+            j["drill"],
+            j["scope"],
+            j["op"],
+        )
+        if not d:
+            raise ValueError("unavailable practice scope")
         state = restore(d.state)
-        body = one(c, "SELECT body FROM operation WHERE id=%s", j["op"]).body
-    run = Run(config())
+        body = d.body
+    if not state.bound_scope and not state.bound_policy:
+        # Historical snapshots predate pinning. Only upgrade after verifying ownership.
+        state.bound_scope = d.scope
+        state.bound_policy = policy_key(state.card)
+    binding = Binding(
+        d.scope,
+        j["drill"],
+        d.card_ref,
+        state.card["scene"],
+        state.card.get("policy_ref", ""),
+    )
+    if not binding.matches(state):
+        raise ValueError("mismatched assignment snapshot")
+    run = Run(config(), binding=binding)
     if j["kind"] == "SCORE":
         out = score(state, run)
-        if run.cfg and d.assignment != "A-01":
+        if run.cfg and out["policy_clauses"] and d.assignment != "A-01":
             # Optional commentary has no authority over grades. No DB lock during inference.
             out["_notes"] = tutor.generate(state, run)
         return out
@@ -81,7 +112,7 @@ def compute(j):
         r = run_turn(state, body["text"])
     finally:
         active_run.reset(marker)
-    obs.graph_path(r.nodes)
+    obs.graph_path(r.nodes, r.rationale["node_ms"])
     return r, run.usage
 
 
@@ -146,6 +177,7 @@ def finalize(j, output):
                 {
                     **asdict(s.history[-1]),
                     "nodes": r.nodes,
+                    "rationale": r.rationale,
                     "usage": usage,
                     "action": r.decision.action,
                 },
@@ -239,6 +271,7 @@ def once():
         with obs.observe(
             j["scope"], j["drill"], j["kind"], seq, j["attempt"] + 1
         ) as stage:
+            stage["request_id"] = j["op"]
             if not finalize(j, compute(j)):
                 stage["result"] = "discarded"
     except Exception as exc:

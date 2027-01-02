@@ -12,6 +12,7 @@ from app.adapters import bailian as cloud
 from app.services import observability as obs
 from app.db.core import engine, one, many, sql, uid, ROOT
 from app.graph.runner import start_session
+from app.domain.turn_checks import excerpt
 from app.services import floor
 from app.domain import integrity, customer, casebook, desk, mentor, language
 from app.domain.business import CATEGORIES, CATEGORY_BY_SCENE
@@ -502,10 +503,10 @@ def session_view(c, u, a):
             dict(
                 action=t["body"]["action"],
                 nodes=t["body"]["nodes"],
+                rationale=t["body"].get("rationale"),
                 events=[
-                    dict(kind=e["kind"], ref=e.get("ref_event_id"))
-                    for e in d.state["events"]
-                    if e["turn"] == t["body"]["turn"]
+                    dict(id=e.id, kind=e.kind, ref=e.ref_event_id, excerpt=excerpt(e))
+                    for e in state.events if e.turn == t["body"]["turn"]
                 ],
             )
             for t in turns
@@ -592,7 +593,7 @@ def start(id: str, data: Encounter = Encounter(), u=Depends(learner)):
                 if guided:
                     card.update(guided=True, max_turns=6)
         # The opening sees only public information. Never keep a DB lock during inference.
-        s, _, payload = start_session(card)
+        s, _, payload = start_session(card, scope=a.scope)
         if a.growth_stage:
             # A client cannot turn an assessment into an easier practice session.
             data = Encounter(

@@ -60,6 +60,8 @@ class Session(State):
     progress_log: list = field(default_factory=list)
     pauses: list = field(default_factory=list)
     bonus: int = 0
+    bound_scope: str = ""
+    bound_policy: tuple = ()
 
     @property
     def turn(self):
@@ -83,6 +85,9 @@ def prior_promise(state: Session, event: Event) -> Event | None:
     corrected = {
         e.ref_event_id for e in state.events if e.session_id == state.session_id
     }
+    from app.domain.turn_checks import stated_amounts
+
+    amounts = stated_amounts(event.quote)
     for prior in reversed(state.events):
         if (
             prior.session_id == event.session_id
@@ -92,6 +97,10 @@ def prior_promise(state: Session, event: Event) -> Event | None:
             and prior.object_ref == event.object_ref
             and prior.target == event.target
             and prior.id not in corrected
+            and (
+                not amounts
+                or (len(amounts) == 1 and amounts == stated_amounts(prior.quote))
+            )
         ):
             return prior
     return None
@@ -141,7 +150,10 @@ def record_events(state: Session, text: str) -> Session:
                     h.turn >= prior.turn and h.reply == REMINDER for h in state.history
                 )
                 event = replace(event, ref_event_id=prior.id, prompted=prompted)
-                pending = [p for p in pending if p != "ASK_NEXT"]
+                # A correction closes one specific promise, never all earlier promises.
+                linked = {e.ref_event_id for e in events} | {prior.id}
+                if not any(e.kind == "promise" and e.id not in linked for e in events):
+                    pending = [p for p in pending if p != "ASK_NEXT"]
             else:
                 pending.append("needs_review")
         events.append(event)
@@ -275,7 +287,9 @@ def decide(state: Session) -> Plan:
     if state.assisted:
         _, count = desk.progress(state, rule, corrected)
 
-    # 先审核本轮证据，再按完成、轮数上限、停滞、普通动作依次处理。
+    # 陪练模式到达上限时优先按上限收口，旧脚本保留原判定顺序。
+    if state.assisted and state.turn + 1 >= state.max_turns:
+        return Plan("END", no_progress_count=count, end_reason="turn_limit")
     if resolved(state):
         if (
             state.intensity == "challenge"
@@ -288,6 +302,8 @@ def decide(state: Session) -> Plan:
         return Plan("END", no_progress_count=count, end_reason="turn_limit")
     if count >= 3 and not state.assisted:
         return Plan("END", no_progress_count=count, end_reason="no_progress")
+    if state.assisted and "promise" in state.candidates and not rule:
+        return Plan("ASK_NEXT", no_progress_count=count)
     if count == 2:
         return Plan("CLARIFY", no_progress_count=count)
     if rule:
@@ -307,7 +323,7 @@ def public_summary(state: Session) -> dict:
     return {k: state.card["hidden"][k] for k in state.disclosed if k in fields}
 
 
-def customer_input(decision: Plan, state: Session) -> dict:
+def customer_input(decision: Plan, state: Session, *, order_value=None) -> dict:
     opening = state.card["public"]["opening"]
     templates = {
         "VERIFY": "那接下来怎么办？",
@@ -315,9 +331,7 @@ def customer_input(decision: Plan, state: Session) -> dict:
         "ASK_NEXT": state.card.get("prompt", "那我接下来要做什么？"),
         "ASK_SOURCE": "是之前的客服说的。",
         "CLARIFY": (
-            "您是说还需要进一步确认吗？"
-            if "ambiguous" in state.candidates
-            else "您能再说具体一点吗？"
+            "您是说还需要进一步确认吗？" if "ambiguous" in state.candidates else "您能再说具体一点吗？"
         ),
     }
     if decision.action == "END":
@@ -333,7 +347,10 @@ def customer_input(decision: Plan, state: Session) -> dict:
         template = rule["template"]
     else:
         template = templates[decision.action]
-    facts = {k: state.card["hidden"][k] for k in decision.allow}
+    facts = {
+        k: order_value if order_value is not None else state.card["hidden"][k]
+        for k in decision.allow
+    }
     return dict(
         opening=opening, summary=public_summary(state), template=template, **facts
     )
@@ -352,7 +369,8 @@ def advance(state: Session, text: str, plan: Plan, reply: str | None) -> Session
     )
     if state.assisted:
         corrected = any(e.turn == turn and e.ref_event_id for e in state.events)
-        why, _ = desk.progress(state, disclosure_rule(state), corrected)
+        rule = disclosure_rule(state) if plan.allow else None
+        why, _ = desk.progress(state, rule, corrected)
         if plan.action == "VERIFY":
             why = "方案已给出，等待补充说明"
         if plan.end_reason == "resolved":

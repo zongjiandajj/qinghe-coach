@@ -64,6 +64,9 @@ function opStage(r) {
   const d = r.data;
   return `<div class="opStage"><div class="split"><b>${E(opCaption(r))}　·　${opState(r)}</b><small>${d.ms} ms</small></div>
  <small>${new Date(r.created).toLocaleTimeString()}　/　${opSource(r)}　/　第 ${d.attempt} 次执行</small>
+ ${d.request_id ? `<small>请求 ID　${E(d.request_id)}</small>` : ""}
+ ${d.failed_node ? `<b class="opWarn">异常节点　${E(d.failed_node)}</b>` : ""}
+ ${d.node_ms ? `<small>${d.nodes.map(n => E(n) + " " + d.node_ms[n] + " ms").join(" · ")}</small>` : ""}
  ${d.nodes.length ? `<code>${d.nodes.map(E).join(" → ")}</code>` : ""}
  ${
    d.calls

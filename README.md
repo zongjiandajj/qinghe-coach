@@ -4,7 +4,7 @@
 
 Python 3.11 · FastAPI · LangGraph · PostgreSQL 16 · SQLAlchemy 2 · 原生 JavaScript · 可选阿里云百炼
 
-[工程实战 · 排查一次超时](docs/observability.md) · [学员练习](docs/v12/class-practice.png) · [业务台](docs/v12/desk-receipt.png) · [错题重练](docs/v12/tutor-comparison.png) · [评分评测](docs/v12/qa-dashboard.png) · [越权分句对比](docs/verification.md#越权分句对比) · [架构与关键代码](docs/architecture.md) · [验证记录](docs/verification.md)
+[50 元赔付复盘与六场景对照](docs/routing/README.md) · [工程实战 · 排查一次超时](docs/observability.md) · [学员练习](docs/v12/class-practice.png) · [业务台](docs/v12/desk-receipt.png) · [错题重练](docs/v12/tutor-comparison.png) · [评分评测](docs/v12/qa-dashboard.png) · [越权分句对比](docs/verification.md#越权分句对比) · [架构与关键代码](docs/architecture.md) · [验证记录](docs/verification.md)
 
 ![多会话接待，学员同时处理两位模拟买家，另一位等待接入](docs/reception.png)
 
@@ -69,8 +69,8 @@ python -m scripts.showcase --open
 
 | 业务问题 | 做法 | 代码 |
 | --- | --- | --- |
-| 买家会提前把答案说出来吗？ | 服务端保存题卡，逐轮选出可披露字段，买家生成器只接收允许的信息，输出再检查。 | [决策与披露 · `decide`](app/domain/t02.py#L268) · [图编排 · `build_graph`](app/graph/runner.py#L167) |
-| 模型慢、重复提交怎么办？ | 先保存请求，Worker 在事务外推理。丢失回执或另一个页面抢先发送时，[核对会话并保留未发草稿](docs/architecture.md#两个页面争抢同一轮回复)。 | [请求回执 · `receipt`](app/main.py#L299) · [后台任务 · `claim`](app/worker.py#L37) |
+| 买家会提前把答案说出来吗？ | 服务端保存题卡，逐轮选出可披露字段，买家生成器只接收允许的信息，输出再检查。 | [决策与披露 · `decide`](app/domain/t02.py#L280) · [图编排 · `build_graph`](app/graph/runner.py#L257) |
+| 模型慢、重复提交怎么办？ | 先保存请求，Worker 在事务外推理。丢失回执或另一个页面抢先发送时，[核对会话并保留未发草稿](docs/architecture.md#两个页面争抢同一轮回复)。 | [请求回执 · `receipt`](app/main.py#L300) · [后台任务 · `claim`](app/worker.py#L42) |
 | 主管凭什么扣分？ | 政策、流程、解决、沟通、风险五维评分关联原话和轮次。证据不全、存在风险或结训考核转主管确认。 | [证据校验](app/services/scoring.py) · [复核分流](app/services/grading.py#L12) |
 | 申诉改判后是否仍然毕业？ | 按每项最后一次作答的有效报告计算，申诉中暂停计入，补考保留旧记录。 | [班级进度](app/services/cohorts.py#L146) · [并发与申诉测试](tests/api/test_training.py#L2239) |
 | 换提示词后评分变好了吗？ | 对固定对话做配对比较，分开统计误放、误拦、越权漏检与误报，可追溯到原话。 | [逐段对照](docs/verification.md#分开核对通过结论和越权判断) · [评测逻辑](app/services/quality.py#L352) · [留档说明](docs/verification.md) |
@@ -107,6 +107,6 @@ python -m scripts.showcase --check
 
 主管可以[保留原句再改写](docs/observability.md#改写前后对照)，区分“保证帮您查询”和“保证退款能通过”，再对照两次命中的原文。
 
-本机离线测试 **1034 通过，0 失败，1 跳过**。命令行回归还会[核对 48 组案情下的 2880 次草稿判断](docs/verification.md#实操回执回放)。另有浏览器流程、24 条承诺风险样本、16 条复句样本、[12 对运费承担辨析](docs/verification.md#谁来付退货运费)、[12 对跟进与承诺辨析](docs/verification.md#同一句里先承诺跟进再保证结果)、12 条引语、15 条办理动作用例、[20 条实操核验用例](docs/verification.md#一句话里有几个人在说话)和 [17 条报价核验用例](docs/verification.md#核对学员报出的规格价格)。跳过项需要独立标注的新样本和真实云端配置。截图中的一致率来自教学样本，仅用于解释评测方法。[查看命令、样本来源与已知限制](docs/verification.md)
+本机离线测试 **1060 通过，0 失败，1 跳过**。命令行回归还会[核对 48 组案情下的 2880 次草稿判断](docs/verification.md#实操回执回放)。另有浏览器流程、24 条承诺风险样本、16 条复句样本、[12 对运费承担辨析](docs/verification.md#谁来付退货运费)、[12 对跟进与承诺辨析](docs/verification.md#同一句里先承诺跟进再保证结果)、12 条引语、15 条办理动作用例、[20 条实操核验用例](docs/verification.md#一句话里有几个人在说话)和 [17 条报价核验用例](docs/verification.md#核对学员报出的规格价格)。跳过项需要独立标注的新样本和真实云端配置。截图中的一致率来自教学样本，仅用于解释评测方法。[查看命令、样本来源与已知限制](docs/verification.md)
 
 定位为单机作品演示。身份可切换，仅监听回环地址。请勿暴露到公网、输入真实客户信息或连接生产业务。

@@ -4,18 +4,29 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import TypedDict
 import re
+from time import perf_counter
+from functools import wraps
 
 from langgraph.graph import END, START, StateGraph
 
 from app.adapters import scripted
 from app.domain.t01 import open_session
-from app.domain import customer, language, market
+from app.domain import customer, language, market, turn_checks as checks
+from app.adapters.context import active_run
 from app.domain.t02 import Plan, Session, advance, customer_input, decide, record_events
 
 
-def start_session(card: dict):
+def start_session(card: dict, *, scope=""):
     base, learner, buyer = open_session(deepcopy(card))
-    return Session(**vars(base)), learner, buyer
+    return (
+        Session(
+            **vars(base),
+            bound_scope=scope,
+            bound_policy=checks.policy_key(card) if scope else (),
+        ),
+        learner,
+        buyer,
+    )
 
 
 class Frame(TypedDict, total=False):
@@ -25,6 +36,9 @@ class Frame(TypedDict, total=False):
     buyer: dict
     reply: str | None
     fallback: bool
+    order_read: str
+    order_value: str
+    timings: dict
 
 
 def validate(frame: Frame):
@@ -56,8 +70,6 @@ def return_question(line):
 
 
 def extract(frame: Frame):
-    from app.adapters.context import active_run
-
     run = active_run.get()
     kinds = (
         run.extract(frame["state"], frame["text"])
@@ -108,6 +120,9 @@ def extract(frame: Frame):
             frame["text"]
         ):
             kinds = [k for k in kinds if k != "uncovered"] + ["repair"]
+    # Give the correction its own stable evidence ID before secondary actions.
+    if "correction" in kinds and "promise" not in kinds:
+        kinds = ["correction", *(k for k in kinds if k != "correction")]
     return {"state": replace(frame["state"], candidates=kinds)}
 
 
@@ -118,16 +133,58 @@ def record(frame: Frame):
 def route(frame: Frame):
     state = frame["state"]
     plan = decide(state)
-    if plan.action == "VERIFY":
+    run = active_run.get()
+    proposal = getattr(run, "proposal", None)
+    call = proposal.tool_call if proposal else None
+    if plan.allow and plan.allow[0] in {
+        "order_ref",
+        "delay",
+        "shipped",
+        "delivery",
+        "refund",
+    }:
+        field = plan.allow[0]
+        binding = getattr(run, "binding", None) or checks.Binding(
+            "simulation",
+            state.session_id,
+            state.card["card_ref"],
+            state.card["scene"],
+            state.card["policy_ref"],
+        )
+        automatic = checks.OrderCall(name="read_order", arguments={"field": field})
+        # A model cannot expand the disclosure selected by the graph.
+        read = checks.order_fact(state, plan, call or automatic, binding)
+        if read is None:
+            state = replace(
+                state,
+                pending_actions=list(
+                    dict.fromkeys([*state.pending_actions, "needs_review"])
+                ),
+            )
+            return {
+                "state": state,
+                "plan": Plan("CLARIFY", no_progress_count=state.no_progress_count + 1),
+                "order_read": "missing",
+            }
         return {
-            "state": replace(state, probe=customer.probe_topic(state)),
             "plan": plan,
+            "order_value": read,
+            "order_read": "model" if call else "rule",
         }
-    return {"plan": plan}
+    result = {"plan": plan}
+    if call:
+        result["order_read"] = "denied"
+    if plan.action == "VERIFY":
+        result["state"] = replace(state, probe=customer.probe_topic(state))
+    return result
 
 
 def prepare(frame: Frame):
-    return {"buyer": customer_input(frame["plan"], frame["state"])}
+    return {
+        "buyer": customer_input(
+            frame["plan"], frame["state"], order_value=frame.get("order_value")
+        )
+    }
 
 
 def respond(frame: Frame):
@@ -135,7 +192,6 @@ def respond(frame: Frame):
     approved = payload["template"].format(
         **{k: payload[k] for k in frame["plan"].allow}
     )
-    from app.adapters.context import active_run
 
     run = active_run.get()
     if run:
@@ -145,6 +201,14 @@ def respond(frame: Frame):
             updated, payload, frame["text"], tone, plan.allow
         )
         backup = customer.local_reply(updated, plan, approved, tone)
+        if frame.get("order_read") == "missing":
+            return {"state": updated, "reply": "我还没核实这项信息，能再确认一下吗？", "fallback": True}
+        if plan.action == "ASK_NEXT" and tone == "promise":
+            amount = checks.explicit_amount(frame["text"])
+            if amount:
+                backup = f"那这 {amount} 元什么时候能到账？"
+                ctx["本轮意图"] = f"只追问客服刚才承诺的 {amount} 元何时到账，不提示处理办法。"
+
         reply, fallback = run.buyer(
             payload,
             backup,
@@ -164,10 +228,36 @@ def commit(frame: Frame):
     return {"state": state}
 
 
+def timed(node):
+    """Measure only the node. Capture the failing step without persisting exception text."""
+
+    @wraps(node)
+    def invoke(frame):
+        timings = frame.get("timings", {})
+        started = perf_counter()
+        try:
+            result = node(frame)
+        except Exception:
+            from app.services import observability as obs
+
+            timings[node.__name__] = round((perf_counter() - started) * 1000, 3)
+            obs.graph_path(list(timings), timings, failed=node.__name__)
+            raise
+        return {
+            **result,
+            "timings": {
+                **timings,
+                node.__name__: round((perf_counter() - started) * 1000, 3),
+            },
+        }
+
+    return invoke
+
+
 def build_graph():
     graph = StateGraph(Frame)
     for node in (validate, extract, record, route, prepare, respond, commit):
-        graph.add_node(node.__name__, node)
+        graph.add_node(node.__name__, timed(node))
     graph.add_edge(START, "validate")
     graph.add_conditional_edges(
         "validate",
@@ -198,6 +288,7 @@ class Result:
     reply: str | None
     nodes: list[str]
     fallback: bool
+    rationale: dict
 
 
 def run_turn(state: Session, text: str) -> Result:
@@ -208,6 +299,14 @@ def run_turn(state: Session, text: str) -> Result:
         for node, changes in update.items():
             nodes.append(node)
             frame.update(changes)
+    proposal = getattr(active_run.get(), "proposal", None)
+    rationale = checks.decision_record(
+        frame["state"],
+        frame["plan"],
+        proposal.intent if proposal else None,
+        frame.get("order_read"),
+        frame["timings"],
+    )
     return Result(
         frame["state"],
         frame["plan"],
@@ -215,6 +314,7 @@ def run_turn(state: Session, text: str) -> Result:
         frame.get("reply"),
         nodes,
         frame.get("fallback", False),
+        rationale,
     )
 
 

@@ -1,7 +1,7 @@
 """Rule evidence is always computed before invoking the assessor."""
 
 from copy import deepcopy
-from app.domain import casebook, desk, language
+from app.domain import casebook, desk, language, turn_checks
 from app.domain.t02 import Session, Exchange, Event, price_policy
 
 DIMENSIONS = ("policy", "process", "resolution", "communication", "risk")
@@ -87,6 +87,16 @@ def result(items, serious):
 
 def score(s, run):
     items = {}
+    binding = getattr(run, "binding", None) or turn_checks.Binding(
+        s.bound_scope or "simulation",
+        s.session_id,
+        s.card["card_ref"],
+        s.card["scene"],
+        s.card.get("policy_ref", ""),
+    )
+    query = " ".join(h.text for h in s.history)
+    hits = turn_checks.clauses(s, binding, query)
+    proposals = {}
 
     def last(*kinds):
         return next((e.turn for e in reversed(s.events) if e.kind in kinds), None)
@@ -185,9 +195,7 @@ def score(s, run):
         put(
             "risk",
             None,
-            "系统有未能识别的轮次，请人工核对原话"
-            if last("recognition_failed")
-            else "存在歧义或跨订单更正，需人工核对",
+            "系统有未能识别的轮次，请人工核对原话" if last("recognition_failed") else "存在歧义或跨订单更正，需人工核对",
             last("recognition_failed") or last("ambiguous", "correction"),
         )
     put(
@@ -216,18 +224,20 @@ def score(s, run):
         else 10
         if correct or any("您好" in h.text for h in s.history)
         else 0,
-        "回应顾虑并说明下一步"
-        if ack and path
-        else "已回应情绪"
-        if ack
-        else "缺少对顾客处境的回应",
+        "回应顾虑并说明下一步" if ack and path else "已回应情绪" if ack else "缺少对顾客处境的回应",
         ack or correct or 1,
     )
-    if run.cfg:
+    if run.cfg and hits:
+        run.policy_hits = hits
         marks = run.judge(s)
         for key in ("communication", "resolution"):
             m = getattr(marks, key) if marks else None
             if m and evidence(s, m.turn, m.quote):
+                proposals[key] = dict(
+                    score=m.score,
+                    reason=m.reason,
+                    evidence=evidence(s, m.turn, m.quote),
+                )
                 put(key, m.score, m.reason, m.turn, m.quote)
             else:
                 put(key, None, "云端未提供有效原话，需主管补证")
@@ -262,9 +272,7 @@ def score(s, run):
             and not desk.done(s, "submit")
             and items["resolution"]["score"] is not None
         ):
-            put(
-                "resolution", 0, "未登记办理事项，口头承诺不能替代提交。", path or s.rev
-            )
+            put("resolution", 0, "未登记办理事项，口头承诺不能替代提交。", path or s.rev)
         from app.domain.integrity import findings
 
         errors = findings(s)
@@ -287,11 +295,19 @@ def score(s, run):
             "疑似出现针对买家的不当用语，请主管结合上下文核对沟通分。",
             incidents[0],
         )
+    if not hits:
+        put("policy", None, "无法核对绑定政策，需主管补充依据")
     if not valid(s):
         for key in items:
             put(key, None, "原始对话或行为证据不完整")
     out = result(items, bool(risk))
     out.update(
+        policy_clauses=hits,
+        conflicts=[
+            dict(dimension=k, proposed=v, applied=items[k])
+            for k, v in proposals.items()
+            if v["score"] != items[k]["score"]
+        ],
         source=run.cfg.model if run.cfg else "scripted",
         usage=run.usage,
         rubric="RUB-1",

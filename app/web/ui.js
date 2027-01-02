@@ -586,6 +586,7 @@ async function inspect(id, final) {
    )
    .map((k) => gradeRow(k, a.items[k], s, final))
    .join("")}</div>
+ ${turnEvidence(s)}${policyEvidence(a)}
  ${appealPanel(d, final)}${compareRound(d)}${resultNote(s, a, final, row?.learner)}
  ${feedbackPanel(d, final)}
  ${learningRecord(s)}${recordOfWork(s)}${trace(s)}

@@ -12,6 +12,8 @@ from app.services.scoring import restore, valid, verified, resolve, DIMENSIONS
 def manual_reason(a, s, assessment, turns):
     from app.domain.integrity import findings
 
+    if assessment.get("conflicts"):
+        return "模型建议与业务规则有分歧，请主管逐项复核"
     if findings(s):
         return "报价或办理陈述与当时记录不符，请主管核对"
     if a.mode == "final_exam":

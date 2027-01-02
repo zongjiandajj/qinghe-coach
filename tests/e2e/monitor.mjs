@@ -147,6 +147,9 @@ try {
   await seen("本地脚本");
   await act("opTrace");
   await seen("validate → extract");
+  await seen("请求 ID");
+  await seen("validate ");
+  await mobile("node-times-mobile");
   await act("close");
   assert.deepEqual(errors, []);
   console.log(
